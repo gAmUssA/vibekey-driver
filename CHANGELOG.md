@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 — 2026-12-16
+
+- Presets for Claude Code, Codex, and both: one click (or `VibeKey --preset`) writes the device keys and all actions
+- Codex support: command approvals detected from Codex's Rex status (no `id`), startup prompts still only focused
+- `approveAlways` agent action (option 2, "don't ask again") and per-agent scope (`"app": "codex"`)
+
 ## 0.5.0 — 2026-12-16
 
 - **Customize VibeKey…** replaces Bind Keys: a live drawing of the device (selects and animates on real presses), a key recorder that writes to the device, and pickers for what tap, double-tap and hold do

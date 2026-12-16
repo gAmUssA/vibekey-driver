@@ -21,7 +21,7 @@ public enum ConfigError: Error, Equatable, CustomStringConvertible {
         case let .emptyAction(control, gesture):
             "Control \"\(control)\" gesture \(gesture.rawValue) needs exactly one of \"shell\", \"keystroke\" or \"agent\"."
         case let .unknownAgentCommand(name):
-            "Unknown agent command \"\(name)\" — use approve, deny or focus."
+            "Unknown agent command \"\(name)\" — use approve, approveAlways, deny or focus."
         }
     }
 }
@@ -29,7 +29,8 @@ public enum ConfigError: Error, Equatable, CustomStringConvertible {
 public enum Action: Equatable, Sendable {
     case shell(String)
     case keystroke(Keystroke)
-    case agent(AgentCommand)
+    /// `app` limits the action to one agent app (`claude-code`, `codex`); nil acts on any.
+    case agent(AgentCommand, app: String? = nil)
 }
 
 public struct Control: Equatable, Sendable {
@@ -45,6 +46,8 @@ public struct Config: Equatable, Sendable {
 
     public let timing: GestureTiming
     public let controls: [Control]
+    /// Id of the preset last applied (`claude-code`, `codex`, `agents`); nil for hand-made configs.
+    public let preset: String?
 
     public init(json: Data) throws {
         let raw = try JSONDecoder().decode(RawConfig.self, from: json)
@@ -56,6 +59,7 @@ public struct Config: Equatable, Sendable {
         if let ms = raw.double_tap_ms { timing.doubleTapWindow = Double(ms) / 1000 }
         self.timing = timing
         controls = try raw.controls.map { try $0.resolved() }
+        preset = raw.preset
     }
 }
 
@@ -63,6 +67,7 @@ private struct RawConfig: Decodable {
     let schema_version: Int
     let hold_ms: Int?
     let double_tap_ms: Int?
+    let preset: String?
     let controls: [RawControl]
 }
 
@@ -87,7 +92,7 @@ private struct RawControl: Decodable {
                 guard let parsed = AgentCommand(rawValue: command) else {
                     throw ConfigError.unknownAgentCommand(command)
                 }
-                actions[gesture] = .agent(parsed)
+                actions[gesture] = .agent(parsed, app: raw.app)
             default:
                 throw ConfigError.emptyAction(control: name, gesture: gesture)
             }
@@ -105,6 +110,7 @@ private struct RawAction: Decodable {
     let shell: String?
     let keystroke: String?
     let agent: String?
+    let app: String?
 }
 
 /// Accepts 70 or "0x46".

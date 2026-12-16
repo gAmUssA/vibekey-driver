@@ -3,14 +3,17 @@ import Foundation
 /// One program-status record a Rex terminal block reports (OSC 7501), e.g. Claude Code's working/blocked/done.
 public struct AgentStatus: Equatable, Sendable {
     public let blockID: String
+    /// Status record id; Codex sets one for startup prompts (`startup/trust`) and none for command approvals.
+    public let id: String?
     public let app: String?
     public let state: String
     public let kind: String?
     public let message: String?
     public let updatedAt: Date?
 
-    public init(blockID: String, app: String?, state: String, kind: String?, message: String?, updatedAt: Date?) {
+    public init(blockID: String, id: String? = nil, app: String?, state: String, kind: String?, message: String?, updatedAt: Date?) {
         self.blockID = blockID
+        self.id = id
         self.app = app
         self.state = state
         self.kind = kind
@@ -20,9 +23,14 @@ public struct AgentStatus: Equatable, Sendable {
 
     public var isWaiting: Bool { state == "blocked" }
 
-    /// A tool-permission prompt whose first option is "Yes" (Claude Code reports msg "approve <Tool>: …").
-    /// Other blocked prompts, such as the folder-trust dialog, default to "No", so they are never answered blind.
-    public var isToolApproval: Bool { kind == "permission" && (message?.hasPrefix("approve ") ?? false) }
+    /// A tool-permission prompt whose options are 1 = yes, 2 = yes and don't ask again, Esc = no.
+    /// Claude Code reports msg "approve <Tool>: …"; Codex reports app "codex" with no id (its startup prompts have one).
+    /// Other blocked prompts, such as folder trust, have different options and are never answered blind.
+    public var isToolApproval: Bool {
+        guard kind == "permission" else { return false }
+        if message?.hasPrefix("approve ") ?? false { return true }
+        return app == "codex" && id == nil
+    }
 }
 
 /// Parses the reply of `rex block call program_status`.
@@ -31,7 +39,7 @@ public enum AgentStatusParser {
         let reply = try JSONDecoder().decode(Reply.self, from: json)
         return reply.records.map {
             AgentStatus(
-                blockID: blockID, app: $0.app, state: $0.state, kind: $0.kind, message: $0.msg,
+                blockID: blockID, id: $0.id, app: $0.app, state: $0.state, kind: $0.kind, message: $0.msg,
                 updatedAt: $0.updated_at.flatMap(parseDate)
             )
         }
@@ -50,6 +58,7 @@ public enum AgentStatusParser {
     }
 
     private struct Record: Decodable {
+        let id: String?
         let state: String
         let kind: String?
         let app: String?
@@ -58,8 +67,8 @@ public enum AgentStatusParser {
     }
 }
 
-public enum AgentCommand: String, Codable, Sendable {
-    case approve, deny, focus
+public enum AgentCommand: String, Codable, CaseIterable, Sendable {
+    case approve, approveAlways, deny, focus
 }
 
 /// What to do to one Rex block.
@@ -76,17 +85,19 @@ public enum AgentPicker {
         }
     }
 
-    /// Acts on the longest-waiting agent; nil when no agent is waiting.
+    /// Acts on the longest-waiting agent, optionally only agents of one app (`claude-code`, `codex`); nil when none waits.
     /// Approve sends "1" (first option, "Yes") and deny sends Escape, only for tool approvals;
     /// any other waiting prompt is brought to front instead.
-    public static func step(for command: AgentCommand, statuses: [AgentStatus]) -> AgentStep? {
-        guard let target = waiting(statuses).first else { return nil }
+    public static func step(for command: AgentCommand, statuses: [AgentStatus], app: String? = nil) -> AgentStep? {
+        guard let target = waiting(statuses).first(where: { app == nil || $0.app == app }) else { return nil }
         switch command {
         case .approve where target.isToolApproval:
             return .sendKeys(blockID: target.blockID, keys: ["1"])
+        case .approveAlways where target.isToolApproval:
+            return .sendKeys(blockID: target.blockID, keys: ["2"])
         case .deny where target.isToolApproval:
             return .sendKeys(blockID: target.blockID, keys: ["escape"])
-        case .approve, .deny, .focus:
+        case .approve, .approveAlways, .deny, .focus:
             return .focus(blockID: target.blockID)
         }
     }
