@@ -189,6 +189,27 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 }
 
+/// `VibeKey --bind <control> <keys>` writes what a control types to the device itself, e.g. `--bind check f16`.
+if let flag = CommandLine.arguments.firstIndex(of: "--bind") {
+    let usage = "usage: VibeKey --bind mic|check|x|dial-click|dial-right|dial-left <keys, e.g. f16 or ctrl+option+space>\n"
+    guard CommandLine.arguments.indices.contains(flag + 2),
+          let control = DeviceControl(name: CommandLine.arguments[flag + 1])
+    else {
+        FileHandle.standardError.write(Data(usage.utf8))
+        exit(2)
+    }
+    do {
+        let binding = try DeviceBinding(parse: CommandLine.arguments[flag + 2])
+        let acks = try DeviceWriter().bind(control, to: binding)
+        for ack in acks { print("ack " + ack.map { String(format: "%02x", $0) }.joined(separator: " ")) }
+        print("\(CommandLine.arguments[flag + 1]) now types \(CommandLine.arguments[flag + 2]) (HID usage 0x\(String(binding.usage, radix: 16)))")
+        exit(0)
+    } catch {
+        FileHandle.standardError.write(Data("VibeKey --bind: \(error)\n".utf8))
+        exit(1)
+    }
+}
+
 /// `VibeKey --agent approve|deny|focus` runs one agent action and exits — for scripts, Stream Deck keys and testing.
 if let flag = CommandLine.arguments.firstIndex(of: "--agent") {
     guard CommandLine.arguments.indices.contains(flag + 1),
