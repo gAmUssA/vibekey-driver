@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — 2026-12-16
+
+- `VibeKey --bind <control> <keys>` writes key bindings to the device over Ulanzi's vendor protocol (`docs/adr/0002-write-bindings-over-vendor-protocol.md`) — Ulanzi Studio is no longer needed
+- `PROTOCOL.md` documents the decoded protocol: TEA-encrypted `0x55` reports, message layout, control slots, binding entries
+- `docs/reverse-engineering.md` and `tools/iokitlog.c` record how to re-derive it
+- `AGENTS.md` for coding agents working on the repo
+
 ## 0.2.0 — 2026-12-16
 
 - Agent actions: `approve`, `deny` and `focus` act on the longest-waiting Claude Code agent in Rex, using the status Claude Code reports to Rex

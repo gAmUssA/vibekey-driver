@@ -1,0 +1,34 @@
+# AGENTS.md
+
+Guide for coding agents working on this repo. Humans: start with README.md.
+
+## What this is
+
+- macOS menu-bar app (Swift 6, SwiftPM, no dependencies) replacing Ulanzi Studio for the Ulanzi VibeKey macro pad (USB `AU05`, VID `0xFFF1`, PID `0x00DD`)
+- `Sources/VibeKeyCore` — pure logic: report decoding, gestures, config, agent picking, the TEA vendor protocol. Everything here is unit-tested.
+- `Sources/VibeKey` — AppKit/IOKit glue: HID listener, device writer, Rex client, menu. Needs the physical device; manual checks are in README.
+- `PROTOCOL.md` is the device protocol; `docs/reverse-engineering.md` is how it was derived; `docs/adr/` records decisions.
+
+## Commands
+
+- Build: `swift build`
+- Test: `swift test` — check the reported test count, not only the exit code
+- App bundle: `scripts/bundle.sh` → `build/VibeKey.app` (signs with an Apple Development identity if present)
+- Run: `open build/VibeKey.app`
+- One-shot CLI: `build/VibeKey.app/Contents/MacOS/VibeKey --agent approve|deny|focus` and `--bind <control> <keys>`
+
+## Rules for this repo
+
+- Never send anything to the device without the user's explicit OK for that write. `--bind` writes; reading and sniffing do not.
+- Quit Ulanzi Studio before device work: while it runs it polls the device into app mode and re-pushes its own bindings.
+- Keep the menu-bar app listen-only on interface 2 (ADR 0001, amended by ADR 0002); device writes go through `--bind` only.
+- New protocol knowledge goes into `PROTOCOL.md` with a captured fixture and a test in `Tests/VibeKeyCoreTests`.
+- Agent actions answer only Claude Code tool prompts (`msg` starting `approve `); every other blocked prompt is focused, never answered blind.
+- Test fixtures are literal bytes captured from the device or Rex — never recomputed by the code under test.
+- macOS privacy: Input Monitoring is granted per signing identity; rebuilding with a different identity drops the grant.
+
+## Testing on the device
+
+- Live checks need the VibeKey plugged in; `tools/sniff.swift` shows what each control sends.
+- Agent actions can be exercised without the device: start a throwaway `claude --permission-mode default` in a Rex block, let it hit a permission prompt, run `VibeKey --agent approve`.
+- Commits follow the user's conventions: imperative subject, body explains why, no AI attribution trailers.

@@ -4,7 +4,7 @@ Unofficial; not affiliated with or endorsed by Ulanzi.
 
 Native macOS menu-bar app that replaces Ulanzi Studio for the Ulanzi VibeKey (USB "AU05", VID `0xFFF1`, PID `0x00DD`).
 It reads the device's keyboard reports, listen-only, and maps each control's tap / double-tap / hold to shell commands, keystrokes, or actions on AI coding agents running in Rex terminals.
-It never sends anything to the device. Protocol notes: [PROTOCOL.md](PROTOCOL.md).
+It writes to the device only when you run `--bind`. Protocol: [PROTOCOL.md](PROTOCOL.md). Agent guide: [AGENTS.md](AGENTS.md).
 
 ## Prerequisites
 
@@ -24,26 +24,34 @@ First launch:
 
 1. System Settings → Privacy & Security → **Input Monitoring** → enable VibeKey, then relaunch it.
 2. For `keystroke` actions: menu → **Grant Accessibility…** → enable VibeKey.
-3. Quit Ulanzi Studio and remove it from Login Items — while it runs, the device reports buttons only to Ulanzi Studio.
+3. Quit Ulanzi Studio and remove it from Login Items — while it runs, the device reports buttons only to Ulanzi Studio. It is not needed for anything else.
 
 `scripts/bundle.sh` signs with your first "Apple Development" identity (override with `SIGN_IDENTITY`), so these grants survive rebuilds; without one it signs ad hoc and macOS may ask again after each build.
 
 ## Device setup
 
-Button assignments live on the device. Set them once in Ulanzi Studio, then quit it for good.
-Use keys that type nothing on their own (F13–F19) for controls this app should own; keys like Return also reach the focused app.
+Each control types a stored key binding. Set them from VibeKey itself (Ulanzi Studio must be quit):
 
-Current assignments:
+```sh
+build/VibeKey.app/Contents/MacOS/VibeKey --bind check f16
+build/VibeKey.app/Contents/MacOS/VibeKey --bind x f17
+```
 
-| Control | Sends | Config `usage` |
+Controls: `mic`, `check`, `x`, `dial-click`, `dial-right`, `dial-left`. Keys: same names as `keystroke` below, F1–F24, with optional `ctrl+`, `shift+`, `option+`, `cmd+`.
+The command prints the device's acknowledgements and fails if any is missing.
+
+Recommended bindings — keys that type nothing on their own, so only VibeKey reacts:
+
+| Control | Binding | Config `usage` |
 |---|---|---|
-| Dial left | F13 | `0x46` |
-| Dial right | F14 | `0x47` |
-| Dial click | F15 | `0x48` |
-| Mic | Ctrl+Option+Space | `0x2c` + `["ctrl", "option"]` |
-| Check | Return by default — reassign to **F16** | `0x6b` (expected; confirm via the menu) |
-| X | Escape by default — reassign to **F17** | `0x6c` (expected; confirm via the menu) |
+| Dial left | F13 (PrintScreen) | `0x46` |
+| Dial right | F14 (Scroll Lock) | `0x47` |
+| Dial click | F15 (Pause) | `0x48` |
+| Mic | Ctrl+Option+Space (for a dictation app) | `0x2c` + `["ctrl", "option"]` |
+| Check | F16 | `0x6b` |
+| X | F17 | `0x6c` |
 
+Avoid Ulanzi Studio's F16/F17: its picker sends Insert (`0x49`) and Home (`0x4a`), and Home scrolls the focused window.
 Pressing a key no control maps shows **Last: unmapped key 0x..** in the menu — use that value as `usage`.
 
 ## Config
@@ -110,7 +118,9 @@ swift test
 
 5. With a Claude Code agent waiting on a tool prompt in Rex, the menu-bar icon shows `1`; press the approve control and the agent proceeds.
 
-Pass: all five observed.
+6. With Ulanzi Studio quit, `VibeKey --bind check f16` prints two `ack` lines; pressing Check then shows **Last: approve tap**.
+
+Pass: all six observed.
 
 `tools/sniff.swift` is a read-only capture instrument used to write PROTOCOL.md; the app does not use it.
 

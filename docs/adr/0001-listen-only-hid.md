@@ -1,6 +1,6 @@
 # 1. Read the VibeKey as a listen-only keyboard
 
-Status: accepted
+Status: superseded by 0002
 
 Date: 2026-12-15
 
