@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 — 2026-12-16
+
+- **Customize VibeKey…** replaces Bind Keys: a live drawing of the device (selects and animates on real presses), a key recorder that writes to the device, and pickers for what tap, double-tap and hold do
+- Device finish setting: black, white, or follow appearance
+- `DESIGN.md` records the visual direction, taken from the app icon
+
 ## 0.4.0 — 2026-12-16
 
 - **Bind Keys…** window: record or type a key per control, write it to the device, and optionally point the matching config control at it
