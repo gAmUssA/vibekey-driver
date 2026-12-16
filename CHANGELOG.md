@@ -8,6 +8,7 @@
 - Menu shows unmapped key codes, for reading new device assignments
 - `scripts/bundle.sh` signs with an Apple Development identity when one exists, so privacy grants survive rebuilds
 - Default config moves approve / deny to F16 / F17 (`0x6b` / `0x6c`)
+- App icon: `assets/icon/source.jpg` (generated with Gemini `gemini-3.1-flash-image`), turned into `AppIcon.icns` by `scripts/make_icon.swift` during `scripts/bundle.sh`
 
 ## 0.1.0 — 2026-12-15
 
