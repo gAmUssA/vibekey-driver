@@ -1,8 +1,25 @@
 #!/usr/bin/env bash
-# Builds VibeKey.app into build/ from the SwiftPM release binary and signs it ad hoc.
+# Builds VibeKey.app into build/ from the SwiftPM release binary and code-signs it.
 # Usage: scripts/bundle.sh            Exit: 0 on success, non-zero if the build or signing fails.
-# Ad-hoc signing changes the code identity on each build, so macOS may ask for permissions again.
+# Signs with $SIGN_IDENTITY, else the first "Apple Development" identity in the keychain, else ad hoc.
+# A real identity keeps macOS privacy grants across rebuilds; ad-hoc signing may ask for them again.
 set -euo pipefail
+
+signing_identity() {
+    if [[ -n "${SIGN_IDENTITY:-}" ]]; then
+        echo "$SIGN_IDENTITY"
+        return 0
+    fi
+    local identities
+    if ! identities=$(security find-identity -p codesigning -v); then
+        echo "bundle.sh: could not list signing identities; signing ad hoc" >&2
+        echo "-"
+        return 0
+    fi
+    local name
+    name=$(sed -nE 's/^ *[0-9]+\) [0-9A-F]+ "(Apple Development: [^"]+)"$/\1/p' <<<"$identities" | head -n 1)
+    echo "${name:--}"
+}
 
 main() {
     local root app
@@ -23,14 +40,14 @@ main() {
     <key>CFBundleName</key><string>VibeKey</string>
     <key>CFBundleExecutable</key><string>VibeKey</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>0.2.0</string>
+    <key>CFBundleVersion</key><string>2</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
 </dict>
 </plist>
 PLIST
-    codesign --force --sign - "$app"
+    codesign --force --sign "$(signing_identity)" "$app"
     echo "$app"
 }
 
