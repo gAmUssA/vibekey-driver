@@ -56,12 +56,36 @@ public enum KeyLabel {
 public enum ActionSummary {
     public static func text(_ action: Action) -> String {
         switch action {
-        case .agent(.approve): "Approve the waiting agent"
-        case .agent(.deny): "Deny the waiting agent"
-        case .agent(.focus): "Jump to the waiting agent"
+        case let .agent(command, app):
+            command.summary + (app.map { " (\(AgentApps.title($0)) only)" } ?? "")
         case let .keystroke(keystroke):
             "Press " + KeyLabel.symbols(Keystroke.describe(keyCode: keystroke.keyCode, modifiers: keystroke.modifiers) ?? "key")
         case let .shell(command): "Run \(command)"
+        }
+    }
+}
+
+extension AgentCommand {
+    public var summary: String {
+        switch self {
+        case .approve: "Approve the waiting agent"
+        case .approveAlways: "Approve and don't ask again"
+        case .deny: "Deny the waiting agent"
+        case .focus: "Jump to the waiting agent"
+        }
+    }
+}
+
+/// Agent apps as they report themselves to Rex.
+public enum AgentApps {
+    public static let claudeCode = "claude-code"
+    public static let codex = "codex"
+
+    public static func title(_ app: String) -> String {
+        switch app {
+        case claudeCode: "Claude Code"
+        case codex: "Codex"
+        default: app
         }
     }
 }

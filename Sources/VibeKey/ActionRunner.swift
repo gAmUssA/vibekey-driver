@@ -11,17 +11,18 @@ enum ActionRunner {
         switch action {
         case let .shell(command): runShell(command)
         case let .keystroke(keystroke): post(keystroke)
-        case let .agent(command): runAgent(command, rex: rex, report: report)
+        case let .agent(command, app): runAgent(command, app: app, rex: rex, report: report)
         }
     }
 
     /// Answers or focuses the longest-waiting agent. Status is read fresh so a stale badge never picks the target.
-    private static func runAgent(_ command: AgentCommand, rex: RexClient, report: @escaping @Sendable (String) -> Void) {
+    private static func runAgent(_ command: AgentCommand, app: String?, rex: RexClient,
+                                 report: @escaping @Sendable (String) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let outcome: String
             if rex.rexPath == nil {
                 outcome = "rex not found — install Rex or add it to your login PATH"
-            } else if let step = AgentPicker.step(for: command, statuses: rex.statuses()) {
+            } else if let step = AgentPicker.step(for: command, statuses: rex.statuses(), app: app) {
                 rex.perform(step)
                 switch step {
                 case let .sendKeys(block, keys): outcome = "\(command.rawValue): sent \(keys.joined(separator: " ")) to \(block.suffix(6))"

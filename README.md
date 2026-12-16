@@ -84,25 +84,43 @@ Operator-owned: the app writes it only when it is missing.
 - `actions`: any of `tap`, `doubleTap`, `hold`; each is one of:
   - `{"shell": "…"}` — run by `zsh -lc`
   - `{"keystroke": "…"}` — synthesized key chord (needs Accessibility)
-  - `{"agent": "approve" | "deny" | "focus"}` — see Agent actions
+  - `{"agent": "approve" | "approveAlways" | "deny" | "focus", "app": "claude-code" | "codex"}` — `app` optional; see Agent actions
 - A control with only `tap` fires on key-down with no delay; adding `doubleTap` delays `tap` by `double_tap_ms`
 - Keystroke names: `a`–`z`, `0`–`9`, `f1`–`f20`, `return`, `escape`, `tab`, `space`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`
 
+## Presets
+
+One click sets up the whole device for an agent: **Customize VibeKey… → Preset**, or `VibeKey --preset <id>`.
+Every preset writes inert keys to the device (mic keeps ⌃⌥Space for dictation) and replaces the six controls' actions; `config.json.bak` keeps the previous config.
+
+| Control | Claude Code (`claude-code`) | Codex (`codex`) | Claude Code + Codex (`agents`) |
+|---|---|---|---|
+| Check tap / double-tap / hold | approve / approve and don't ask again / jump to agent | same, Codex only | same, any agent |
+| X tap / hold | deny / Escape (interrupt) | same, Codex only | same, any agent |
+| Dial left / right | ↑ / ↓ (walk prompt options) | same | same |
+| Dial click tap / double / hold | jump to agent / ⇧Tab (cycle permission mode) / next Rex pane | jump to agent / — / next Rex pane | jump to agent / — / next Rex pane |
+| Mic | dictation chord only | same | same |
+
 ## Agent actions
 
-Claude Code reports its state to Rex (`rex block call program_status`): `working`, `blocked`, `idle`, `done`.
+Claude Code and Codex report their state to Rex (`rex block call program_status`): `working`, `blocked`, `idle`, `done`.
 VibeKey polls every Rex block, shows the number of blocked agents next to the menu-bar icon, and lists them in the menu (click one to jump to it).
 
-| Action | Longest-waiting agent shows a tool prompt (`approve Bash: …`) | Any other blocked prompt (e.g. folder trust) |
+| Action | Longest-waiting agent shows a command prompt | Any other blocked prompt (folder trust, hook review) |
 |---|---|---|
 | `approve` | sends `1` (Yes) | focuses it — never answered blind |
+| `approveAlways` | sends `2` (Yes, and don't ask again) | focuses it |
 | `deny` | sends Escape (No) | focuses it |
 | `focus` | focuses it | focuses it |
+
+- Command prompts: Claude Code reports `msg: "approve <Tool>: …"`; Codex reports `app: "codex"` with no `id` (its startup prompts carry ids such as `startup/trust`).
+- Add `"app": "claude-code"` or `"app": "codex"` to an agent action to act only on that agent, e.g. `{"agent": "approve", "app": "codex"}`.
 
 The same actions run from a shell, e.g. for a Stream Deck key:
 
 ```sh
-build/VibeKey.app/Contents/MacOS/VibeKey --agent approve
+build/VibeKey.app/Contents/MacOS/VibeKey --agent approve          # any agent
+build/VibeKey.app/Contents/MacOS/VibeKey --agent approve codex    # Codex only
 ```
 
 ## Test

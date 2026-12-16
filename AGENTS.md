@@ -23,12 +23,12 @@ Guide for coding agents working on this repo. Humans: start with README.md.
 - Quit Ulanzi Studio before device work: while it runs it polls the device into app mode and re-pushes its own bindings.
 - Keep the menu-bar app listen-only on interface 2 (ADR 0001, amended by ADR 0002); device writes go through `--bind` only.
 - New protocol knowledge goes into `PROTOCOL.md` with a captured fixture and a test in `Tests/VibeKeyCoreTests`.
-- Agent actions answer only Claude Code tool prompts (`msg` starting `approve `); every other blocked prompt is focused, never answered blind.
+- Agent actions answer only command prompts — Claude Code `msg` starting `approve `, Codex `app: codex` with no `id`; every other blocked prompt is focused, never answered blind. A new agent app needs a captured `program_status` fixture before it gets the same treatment.
 - Test fixtures are literal bytes captured from the device or Rex — never recomputed by the code under test.
 - macOS privacy: Input Monitoring is granted per signing identity; rebuilding with a different identity drops the grant.
 
 ## Testing on the device
 
 - Live checks need the VibeKey plugged in; `tools/sniff.swift` shows what each control sends.
-- Agent actions can be exercised without the device: start a throwaway `claude --permission-mode default` in a Rex block, let it hit a permission prompt, run `VibeKey --agent approve`.
+- Agent actions can be exercised without the device: start a throwaway `claude --permission-mode default` or `codex -a on-request -s read-only` in a Rex block, let it hit a prompt, run `VibeKey --agent approve`. Codex needs Enter sent separately after a paste.
 - Commits follow the user's conventions: imperative subject, body explains why, no AI attribution trailers.

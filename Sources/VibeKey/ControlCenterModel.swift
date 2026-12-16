@@ -41,6 +41,17 @@ final class ControlCenterModel {
     var ulanziRunning = false
     var syncConfig = true
     var configError: String?
+    /// Preset id recorded in config.json; nil once the config is hand-edited.
+    var preset: String?
+    var presetProgress: String?
+    var installingPreset = false
+
+    /// Agent scope of the applied preset, used for new agent actions.
+    var presetApp: String? {
+        guard let preset else { return nil }
+        if case let .agent(_, app) = Presets.named(preset)?.actions[.check]?[.tap] { return app }
+        return nil
+    }
 
     var bindings: [DeviceControl: DeviceBinding] = [:]
     var actions: [DeviceControl: [Gesture: Action]] = [:]
@@ -86,6 +97,7 @@ final class ControlCenterModel {
             }
             self.bindings = bindings
             self.actions = actions
+            preset = config.preset
             configError = nil
         } catch {
             configError = "config.json can't be read: \(error). Fix it, or use Open Config."
@@ -112,6 +124,34 @@ final class ControlCenterModel {
         } catch {
             configError = "Couldn't save the action: \(error)"
         }
+    }
+
+    func applyPreset(_ preset: Preset) {
+        installingPreset = true
+        presetProgress = "Applying \(preset.title)…"
+        Thread { [weak self] in
+            let result = Result {
+                try PresetInstaller.install(preset) { line in
+                    DispatchQueue.main.async { MainActor.assumeIsolated { self?.presetProgress = line } }
+                }
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.installingPreset = false
+                    switch result {
+                    case .success:
+                        self.presetProgress = "\(preset.title) applied"
+                        self.drafts.removeAll()
+                        self.writeStates.removeAll()
+                        self.loadConfig()
+                        self.onConfigChanged()
+                    case let .failure(error):
+                        self.presetProgress = "Preset not applied: \(error)"
+                    }
+                }
+            }
+        }.start()
     }
 
     // MARK: Live input

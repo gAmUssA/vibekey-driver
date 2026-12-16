@@ -29,7 +29,7 @@ struct ControlCenterView: View {
             InspectorView(model: model)
                 .frame(minWidth: 460)
         }
-        .frame(minWidth: 920, minHeight: 600)
+        .frame(minWidth: 920, minHeight: 700)
     }
 }
 
@@ -40,7 +40,10 @@ struct DeviceStage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Spacer(minLength: 24)
+            PresetBar(model: model)
+                .padding(.top, 44)
+                .padding(.horizontal, 16)
+            Spacer(minLength: 16)
             DeviceDrawing(model: model)
             Spacer(minLength: 24)
             StatusFooter(model: model)
@@ -276,6 +279,42 @@ struct Keycap: View {
     }
 }
 
+/// One click sets up the whole device for an agent; confirms first because it writes to the device.
+struct PresetBar: View {
+    @Bindable var model: ControlCenterModel
+    @State private var pending: Preset?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Preset").foregroundStyle(.secondary)
+                Menu(model.preset.flatMap(Presets.named)?.title ?? "Custom") {
+                    ForEach(Presets.all) { preset in
+                        Button(preset.title) { pending = preset }
+                    }
+                }
+                .fixedSize()
+                .disabled(model.installingPreset || !model.connected || model.ulanziRunning)
+                Spacer()
+                if model.installingPreset { ProgressView().controlSize(.small) }
+            }
+            if let progress = model.presetProgress {
+                Text(progress).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+        .confirmationDialog(
+            "Apply the \(pending?.title ?? "") preset?",
+            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+            presenting: pending
+        ) { preset in
+            Button("Apply to Device") { model.applyPreset(preset) }
+            Button("Cancel", role: .cancel) {}
+        } message: { preset in
+            Text(preset.summary + "\n\nWrites all six keys to the VibeKey and replaces their actions. Your current config is kept as config.json.bak.")
+        }
+    }
+}
+
 struct FooterText: View {
     let text: String
     init(_ text: String) { self.text = text }
@@ -364,7 +403,7 @@ struct InspectorView: View {
             } header: {
                 Text("VibeKey does")
             } footer: {
-                FooterText("Agent actions answer Claude Code permission prompts in Rex. Any other prompt is brought to the front, never answered blind.")
+                FooterText("Agent actions answer Claude Code and Codex command prompts in Rex. Any other prompt, like folder trust, is brought to the front, never answered blind.")
             }
 
             Section {
@@ -474,11 +513,11 @@ struct PresetMenu: View {
                 Button("⌃⌥ Space (dictation)") { choose("ctrl+option+space") }
             }
         } label: {
-            Text("Presets")
+            Text("Common Keys")
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Presets")
+        .help("Common keys")
     }
 }
 
@@ -488,7 +527,7 @@ struct GestureRow: View {
     let gesture: VibeKeyCore.Gesture
     @State private var command = ""
 
-    private enum Choice: Hashable { case none, approve, deny, focus, keystroke, shell }
+    private enum Choice: Hashable { case none, agent(AgentCommand), keystroke, shell }
 
     var body: some View {
         let action = model.actions[control]?[gesture]
@@ -496,9 +535,7 @@ struct GestureRow: View {
             Picker(gesture.title(for: control), selection: Binding(get: { choice(action) }, set: { apply($0, current: action) })) {
                 Text("Nothing").tag(Choice.none)
                 Divider()
-                Text("Approve the waiting agent").tag(Choice.approve)
-                Text("Deny the waiting agent").tag(Choice.deny)
-                Text("Jump to the waiting agent").tag(Choice.focus)
+                ForEach(AgentCommand.allCases, id: \.self) { Text($0.summary).tag(Choice.agent($0)) }
                 Divider()
                 Text("Press a shortcut…").tag(Choice.keystroke)
                 Text("Run a shell command…").tag(Choice.shell)
@@ -526,9 +563,7 @@ struct GestureRow: View {
     private func choice(_ action: Action?) -> Choice {
         switch action {
         case .none: .none
-        case .agent(.approve): .approve
-        case .agent(.deny): .deny
-        case .agent(.focus): .focus
+        case let .agent(command, _): .agent(command)
         case .keystroke: .keystroke
         case .shell: .shell
         }
@@ -537,9 +572,10 @@ struct GestureRow: View {
     private func apply(_ choice: Choice, current: Action?) {
         switch choice {
         case .none: model.setAction(nil, for: control, gesture: gesture)
-        case .approve: model.setAction(.agent(.approve), for: control, gesture: gesture)
-        case .deny: model.setAction(.agent(.deny), for: control, gesture: gesture)
-        case .focus: model.setAction(.agent(.focus), for: control, gesture: gesture)
+        case let .agent(command):
+            // Keep the action's agent scope; new agent actions follow the applied preset's scope.
+            let app: String? = if case let .agent(_, app) = current { app } else { model.presetApp }
+            model.setAction(.agent(command, app: app), for: control, gesture: gesture)
         case .keystroke:
             if case .keystroke = current { return }
             model.startRecording(.keystroke(control, gesture))
@@ -612,7 +648,7 @@ final class ControlCenterWindowController {
             window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
             window.titlebarAppearsTransparent = true
             window.isReleasedWhenClosed = false
-            window.setContentSize(NSSize(width: 960, height: 640))
+            window.setContentSize(NSSize(width: 960, height: 720))
             window.center()
             self.window = window
         }

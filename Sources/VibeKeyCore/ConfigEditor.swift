@@ -37,7 +37,8 @@ public enum ConfigEditor {
     static func encode(_ action: Action) -> [String: String] {
         switch action {
         case let .shell(command): ["shell": command]
-        case let .agent(command): ["agent": command.rawValue]
+        case let .agent(command, app):
+            app.map { ["agent": command.rawValue, "app": $0] } ?? ["agent": command.rawValue]
         case let .keystroke(keystroke):
             ["keystroke": Keystroke.describe(keyCode: keystroke.keyCode, modifiers: keystroke.modifiers) ?? ""]
         }
@@ -52,6 +53,8 @@ public enum ConfigEditor {
         guard change(&control) else { return .unchanged }
         if let index { controls[index] = control } else { controls.append(control) }
         root["controls"] = controls
+        // A hand edit means the config no longer matches the preset it came from.
+        root.removeValue(forKey: "preset")
         let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
         _ = try Config(json: data)
         return .updated(data)

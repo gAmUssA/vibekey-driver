@@ -221,20 +221,39 @@ if let flag = CommandLine.arguments.firstIndex(of: "--bind") {
     }
 }
 
-/// `VibeKey --agent approve|deny|focus` runs one agent action and exits — for scripts, Stream Deck keys and testing.
+/// `VibeKey --preset claude-code|codex|agents` writes a preset's keys to the device and its actions to config.json.
+if let flag = CommandLine.arguments.firstIndex(of: "--preset") {
+    let ids = Presets.all.map(\.id).joined(separator: "|")
+    guard CommandLine.arguments.indices.contains(flag + 1), let preset = Presets.named(CommandLine.arguments[flag + 1]) else {
+        FileHandle.standardError.write(Data("usage: VibeKey --preset \(ids)\n".utf8))
+        exit(2)
+    }
+    do {
+        try PresetInstaller.install(preset) { print($0) }
+        print("\(preset.title) preset applied — reload the menu-bar app's config (menu → Reload Config) if it is running")
+        exit(0)
+    } catch {
+        FileHandle.standardError.write(Data("VibeKey --preset: \(error)\n".utf8))
+        exit(1)
+    }
+}
+
+/// `VibeKey --agent <command> [app]` runs one agent action and exits — for scripts, Stream Deck keys and testing.
 if let flag = CommandLine.arguments.firstIndex(of: "--agent") {
+    let commands = AgentCommand.allCases.map(\.rawValue).joined(separator: "|")
     guard CommandLine.arguments.indices.contains(flag + 1),
           let command = AgentCommand(rawValue: CommandLine.arguments[flag + 1])
     else {
-        FileHandle.standardError.write(Data("usage: VibeKey --agent approve|deny|focus\n".utf8))
+        FileHandle.standardError.write(Data("usage: VibeKey --agent \(commands) [claude-code|codex]\n".utf8))
         exit(2)
     }
+    let app = CommandLine.arguments.indices.contains(flag + 2) ? CommandLine.arguments[flag + 2] : nil
     let rex = RexClient()
     guard rex.rexPath != nil else {
         FileHandle.standardError.write(Data("rex not found on the login-shell PATH — install Rex first\n".utf8))
         exit(1)
     }
-    guard let step = AgentPicker.step(for: command, statuses: rex.statuses()) else {
+    guard let step = AgentPicker.step(for: command, statuses: rex.statuses(), app: app) else {
         print("no agent is waiting")
         exit(0)
     }
