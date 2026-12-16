@@ -15,6 +15,29 @@ public enum DeviceControl: Int, CaseIterable, Sendable {
         default: return nil
         }
     }
+
+    /// Name of the matching control in the default config.json.
+    public var configName: String {
+        switch self {
+        case .mic: "mic"
+        case .check: "approve"
+        case .cancel: "deny"
+        case .dialClick: "dial-click"
+        case .dialRight: "dial-right"
+        case .dialLeft: "dial-left"
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .mic: "Mic"
+        case .check: "Check"
+        case .cancel: "X"
+        case .dialClick: "Dial click"
+        case .dialRight: "Dial right"
+        case .dialLeft: "Dial left"
+        }
+    }
 }
 
 /// What the device types for a control in standalone mode: HID modifier bits plus one keyboard usage.

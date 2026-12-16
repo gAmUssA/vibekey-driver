@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 — 2026-12-16
+
+- **Bind Keys…** window: record or type a key per control, write it to the device, and optionally point the matching config control at it
+
 ## 0.3.0 — 2026-12-16
 
 - `VibeKey --bind <control> <keys>` writes key bindings to the device over Ulanzi's vendor protocol (`docs/adr/0002-write-bindings-over-vendor-protocol.md`) — Ulanzi Studio is no longer needed

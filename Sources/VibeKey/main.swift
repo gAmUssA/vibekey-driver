@@ -43,6 +43,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let lastLine = NSMenuItem(title: "Last: —", action: nil, keyEquivalent: "")
     private let waitingHeader = NSMenuItem(title: "No agents waiting", action: nil, keyEquivalent: "")
     private var waitingItems: [NSMenuItem] = []
+    private lazy var bindingsWindow = BindingsWindowController { [weak self] in self?.reloadConfig() }
 
     func applicationDidFinishLaunching(_: Notification) {
         buildMenu()
@@ -76,6 +77,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(waitingHeader)
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Bind Keys…", action: #selector(showBindings), keyEquivalent: "b").target = self
         menu.addItem(withTitle: "Open Config", action: #selector(openConfig), keyEquivalent: "o").target = self
         menu.addItem(withTitle: "Reload Config", action: #selector(reloadConfig), keyEquivalent: "r").target = self
         menu.addItem(withTitle: "Grant Accessibility…", action: #selector(requestAccessibility), keyEquivalent: "")
@@ -101,6 +103,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openConfig() { NSWorkspace.shared.open(configURL) }
+
+    @objc private func showBindings() { bindingsWindow.show() }
 
     @objc private func requestAccessibility() {
         // Literal value of kAXTrustedCheckOptionPrompt; the imported global is not concurrency-safe in Swift 6.

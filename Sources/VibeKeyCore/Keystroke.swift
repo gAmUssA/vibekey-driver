@@ -40,3 +40,24 @@ public struct Keystroke: Equatable, Sendable {
         return map
     }()
 }
+
+extension Keystroke {
+    /// Names a pressed key the way config and `--bind` spell it, e.g. "ctrl+option+space"; nil for unsupported keys.
+    public static func describe(keyCode: UInt16, modifiers: ModifierSet) -> String? {
+        guard let name = canonicalNames[keyCode] else { return nil }
+        var parts: [String] = []
+        if modifiers.contains(.control) { parts.append("ctrl") }
+        if modifiers.contains(.option) { parts.append("option") }
+        if modifiers.contains(.shift) { parts.append("shift") }
+        if modifiers.contains(.command) { parts.append("cmd") }
+        return (parts + [name]).joined(separator: "+")
+    }
+
+    /// One name per key code; aliases such as "enter" and "esc" give way to the primary name.
+    static let canonicalNames: [UInt16: String] = {
+        let aliases: Set<String> = ["enter", "esc", "backspace"]
+        var map: [UInt16: String] = [:]
+        for (name, code) in keyCodes where !aliases.contains(name) { map[code] = name }
+        return map
+    }()
+}
