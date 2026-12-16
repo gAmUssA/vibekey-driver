@@ -74,6 +74,8 @@ public struct DeviceBinding: Equatable, Sendable {
             "return": 0x28, "enter": 0x28, "escape": 0x29, "esc": 0x29, "delete": 0x2A, "backspace": 0x2A,
             "tab": 0x2B, "space": 0x2C, "home": 0x4A, "pageup": 0x4B, "forwarddelete": 0x4C, "end": 0x4D,
             "pagedown": 0x4E, "right": 0x4F, "left": 0x50, "down": 0x51, "up": 0x52,
+            // PC-block keys Ulanzi Studio's picker labels F13–F16; macOS treats the first three as F13–F15.
+            "printscreen": 0x46, "scrolllock": 0x47, "pause": 0x48, "insert": 0x49,
         ]
         for (offset, letter) in "abcdefghijklmnopqrstuvwxyz".enumerated() { map[String(letter)] = UInt8(0x04 + offset) }
         for (offset, digit) in "1234567890".enumerated() { map[String(digit)] = UInt8(0x1E + offset) }

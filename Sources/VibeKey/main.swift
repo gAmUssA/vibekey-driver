@@ -43,7 +43,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let lastLine = NSMenuItem(title: "Last: —", action: nil, keyEquivalent: "")
     private let waitingHeader = NSMenuItem(title: "No agents waiting", action: nil, keyEquivalent: "")
     private var waitingItems: [NSMenuItem] = []
-    private lazy var bindingsWindow = BindingsWindowController { [weak self] in self?.reloadConfig() }
+    private lazy var controlCenter = ControlCenterWindowController { [weak self] in self?.reloadConfig() }
+    /// Separate decoder so the control center sees raw key edges independent of gesture timing.
+    private var liveDecoder = ReportDecoder()
 
     func applicationDidFinishLaunching(_: Notification) {
         buildMenu()
@@ -54,6 +56,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         listener.onConnectionChange = { [weak self] connected in
             MainActor.assumeIsolated {
                 self?.statusLine.title = connected ? "VibeKey: connected" : "VibeKey: disconnected"
+                self?.controlCenter.model.connected = connected
             }
         }
         if !listener.start() {
@@ -77,7 +80,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(waitingHeader)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Bind Keys…", action: #selector(showBindings), keyEquivalent: "b").target = self
+        menu.addItem(withTitle: "Customize VibeKey…", action: #selector(showControlCenter), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Open Config", action: #selector(openConfig), keyEquivalent: "o").target = self
         menu.addItem(withTitle: "Reload Config", action: #selector(reloadConfig), keyEquivalent: "r").target = self
         menu.addItem(withTitle: "Grant Accessibility…", action: #selector(requestAccessibility), keyEquivalent: "")
@@ -96,6 +99,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
             engine = Engine(config: try Config(json: Data(contentsOf: configURL)))
             lastLine.title = "Config loaded"
+            controlCenter.model.loadConfig()
         } catch {
             lastLine.title = "Config error: \(error) — fix \(configURL.path) and Reload"
             log.error("config: \(String(describing: error), privacy: .public)")
@@ -104,7 +108,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     @objc private func openConfig() { NSWorkspace.shared.open(configURL) }
 
-    @objc private func showBindings() { bindingsWindow.show() }
+    @objc private func showControlCenter() { controlCenter.show() }
 
     @objc private func requestAccessibility() {
         // Literal value of kAXTrustedCheckOptionPrompt; the imported global is not concurrency-safe in Swift 6.
@@ -119,9 +123,9 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func pollAgents() {
         let rex = rex
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
             let waiting = AgentPicker.waiting(rex.statuses())
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.showWaiting(waiting) }
             }
         }
@@ -145,6 +149,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func handle(_ bytes: [UInt8]) {
+        if let report = KeyboardReport(bytes: bytes) {
+            liveDecoder.decode(report).forEach(controlCenter.model.handle)
+        }
         guard var engine else { return }
         let unmappedBefore = engine.unmappedPresses
         let firings = engine.handle(report: bytes, at: ProcessInfo.processInfo.systemUptime)

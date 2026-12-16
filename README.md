@@ -32,7 +32,10 @@ First launch:
 
 Each control types a stored key binding. Set them from VibeKey itself (Ulanzi Studio must be quit):
 
-- **Menu → Bind Keys…** — one row per control: type a key name or click **Record** and press the key, then **Write**. With **Update config.json to match** on (default), the matching config control (`approve`, `deny`, `mic`, `dial-*`) is pointed at the new key and reloaded; the previous file is kept as `config.json.bak`.
+- **Menu → Customize VibeKey…** (⌘,) — a drawing of your VibeKey; click a control, or press it on the device, to select it.
+  - **Device sends**: click the key field and press keys (Esc cancels; Escape itself is under **Presets**), then **Write to Device**. **Keep config.json in sync** points the matching config control at the new key; the first change of a session keeps `config.json.bak`.
+  - **VibeKey does**: pick what tap, double-tap and hold do — approve, deny or jump to the waiting agent, press a shortcut, or run a shell command. Saved to `config.json` immediately.
+  - **Finish** (bottom left) draws the black or white device, or follows Light/Dark Mode.
 - Or from a shell:
 
 ```sh
@@ -122,7 +125,7 @@ swift test
 5. With a Claude Code agent waiting on a tool prompt in Rex, the menu-bar icon shows `1`; press the approve control and the agent proceeds.
 
 6. With Ulanzi Studio quit, `VibeKey --bind check f16` prints two `ack` lines; pressing Check then shows **Last: approve tap**.
-7. Menu → **Bind Keys…** → **Write** on the Check row shows "✓ Device now types f16; config already matches".
+7. Menu → **Customize VibeKey…**: pressing Check on the device selects it on screen; **Write to Device** shows "Device now sends F16 · config already matched".
 
 Pass: all seven observed.
 
