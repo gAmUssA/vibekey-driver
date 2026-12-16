@@ -1,0 +1,26 @@
+{
+  "fill" : "none",
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "image-name" : "dark.png",
+          "name" : "dark",
+          "hidden-specializations" : [
+            { "value" : true },
+            { "appearance" : "dark", "value" : false }
+          ]
+        },
+        {
+          "image-name" : "light.png",
+          "name" : "light",
+          "hidden-specializations" : [
+            { "value" : false },
+            { "appearance" : "dark", "value" : true }
+          ]
+        }
+      ]
+    }
+  ],
+  "supported-platforms" : { "squares" : [ "macOS" ] }
+}

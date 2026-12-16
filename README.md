@@ -116,5 +116,11 @@ Pass: all five observed.
 
 ## Icon
 
-`assets/icon/source.jpg` is AI-generated artwork (Google Gemini, `gemini-3.1-flash-image`, carries Google's SynthID watermark).
-`scripts/bundle.sh` runs `scripts/make_icon.swift` to cut the tile onto a transparent canvas and builds `AppIcon.icns` with `sips` and `iconutil`.
+The icon follows macOS appearance: the white device in Light Mode, the black device in Dark Mode.
+
+- `assets/icon/source.jpg` (black) and `assets/icon/source-white.jpg` (white, an edit of the black one) are AI-generated artwork — Google Gemini `gemini-3.1-flash-image`, carrying Google's SynthID watermark
+- `assets/icon/icon.json` is an Icon Composer document: one layer per variant, shown or hidden by appearance
+- `scripts/bundle.sh` cuts full-bleed layers with `scripts/make_icon.swift --full-bleed` and compiles them with `actool` into `Assets.car` plus an `AppIcon.icns` fallback
+- Xcode before 26 cannot compile `.icon` files; `scripts/bundle.sh` then warns and ships the black icon only
+
+Manual check: toggle System Settings → Appearance between Light and Dark and look at VibeKey in Finder.
