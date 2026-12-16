@@ -1,0 +1,10 @@
+.build/
+build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+.DS_Store
+assets/icon/.banana-*
+# Global gitignore excludes .github; this repo ships its CI workflow.
+!.github/

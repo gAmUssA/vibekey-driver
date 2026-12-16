@@ -1,0 +1,91 @@
+# VibeKey driver
+
+Unofficial; not affiliated with or endorsed by Ulanzi.
+
+Native macOS menu-bar app that replaces Ulanzi Studio for the Ulanzi VibeKey (USB "AU05", VID `0xFFF1`, PID `0x00DD`).
+It reads the device's keyboard reports, listen-only, and maps each control's tap / double-tap / hold to shell commands or keystrokes.
+It never sends anything to the device. Protocol notes: [PROTOCOL.md](PROTOCOL.md).
+
+## Prerequisites
+
+- macOS 14 or later
+- Xcode 16+ command-line tools (Swift 6) — `xcode-select --install`
+
+## Run
+
+```sh
+scripts/bundle.sh          # builds build/VibeKey.app
+open build/VibeKey.app     # menu-bar icon appears
+```
+
+Stop it from the menu bar: **Quit VibeKey**.
+
+First launch:
+
+1. System Settings → Privacy & Security → **Input Monitoring** → enable VibeKey, then relaunch it.
+2. For `keystroke` actions: menu → **Grant Accessibility…** → enable VibeKey.
+3. Quit Ulanzi Studio and remove it from Login Items — while it runs, the device reports buttons only to Ulanzi Studio.
+
+Ad-hoc signing changes the app's identity on each rebuild, so macOS may ask for these permissions again.
+
+## Device setup
+
+Button assignments live on the device. Set them once in Ulanzi Studio, then quit it for good.
+Use keys that type nothing on their own (F13–F19) for controls this app should own; keys like Return also reach the focused app.
+
+Current assignments:
+
+| Control | Sends | Config `usage` |
+|---|---|---|
+| Dial left | F13 | `0x46` |
+| Dial right | F14 | `0x47` |
+| Dial click | F15 | `0x48` |
+| Mic | Ctrl+Option+Space | `0x2c` + `["ctrl", "option"]` |
+| Check | Return | `0x28` |
+| X | Escape | `0x29` |
+
+## Config
+
+`~/.config/vibekey/config.json`, written with defaults on first launch. Edit it, then menu → **Reload Config**.
+Operator-owned: the app writes it only when it is missing.
+
+```json
+{
+  "schema_version": 1,
+  "hold_ms": 400,
+  "double_tap_ms": 300,
+  "controls": [
+    { "name": "dial-click", "usage": "0x48",
+      "actions": { "tap": { "shell": "rex focus next --wrap" }, "hold": { "keystroke": "ctrl+c" } } }
+  ]
+}
+```
+
+- `schema_version` (required): `1`
+- `hold_ms`, `double_tap_ms` (optional): gesture timing
+- `usage`: HID keyboard usage the device sends, decimal or `"0x.."` hex
+- `modifiers` (optional): `ctrl`, `shift`, `option`, `cmd` — must match what the device holds with the key
+- `actions`: any of `tap`, `doubleTap`, `hold`; each is `{"shell": "…"}` (run by `zsh -lc`) or `{"keystroke": "…"}`
+- A control with only `tap` fires on key-down with no delay; adding `doubleTap` delays `tap` by `double_tap_ms`
+- Keystroke names: `a`–`z`, `0`–`9`, `f1`–`f20`, `return`, `escape`, `tab`, `space`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`
+
+## Test
+
+```sh
+swift test
+```
+
+`VibeKeyCore` (report decoding, gestures, config, engine) is unit-tested with reports captured from the device.
+
+### Manual validation (not CI-testable)
+
+`Sources/VibeKey/HIDListener.swift`, `ActionRunner.swift` and `main.swift` need the physical device and macOS privacy permissions:
+
+1. Launch the app with the device plugged in; the menu shows **VibeKey: connected**.
+2. Turn the dial one detent; the menu shows **Last: dial-left tap** or **dial-right tap**.
+3. Press and hold the dial click past `hold_ms`; the menu shows **Last: dial-click hold**.
+4. Press the mic button; your dictation app still starts (the app does not swallow keys).
+
+Pass: all four observed.
+
+`tools/sniff.swift` is a read-only capture instrument used to write PROTOCOL.md; the app does not use it.

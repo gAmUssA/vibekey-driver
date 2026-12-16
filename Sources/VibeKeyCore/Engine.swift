@@ -1,0 +1,47 @@
+public struct Firing: Equatable, Sendable {
+    public let control: String
+    public let gesture: Gesture
+    public let action: Action
+}
+
+/// Raw report bytes in, actions out. Pure: the caller supplies time and runs the actions.
+public struct Engine: Sendable {
+    private let controls: [Control]
+    private var recognizers: [String: GestureRecognizer]
+    private var decoder = ReportDecoder()
+
+    public init(config: Config) {
+        controls = config.controls
+        recognizers = Dictionary(uniqueKeysWithValues: config.controls.map {
+            ($0.name, GestureRecognizer(enabled: Set($0.actions.keys), timing: config.timing))
+        })
+    }
+
+    /// Earliest time `tick(at:)` should be called, or nil when nothing is pending.
+    public var deadline: Double? { recognizers.values.compactMap(\.deadline).min() }
+
+    public mutating func handle(report bytes: [UInt8], at time: Double) -> [Firing] {
+        guard let report = KeyboardReport(bytes: bytes) else { return [] }
+        var firings: [Firing] = []
+        for event in decoder.decode(report) {
+            guard let control = controls.first(where: {
+                $0.usage == event.usage && $0.modifiers == event.modifiers
+            }) else { continue }
+            let gestures = event.phase == .down
+                ? recognizers[control.name]!.press(at: time)
+                : recognizers[control.name]!.release(at: time)
+            firings += gestures.compactMap { fire(control, $0) }
+        }
+        return firings
+    }
+
+    public mutating func tick(at time: Double) -> [Firing] {
+        controls.flatMap { control in
+            recognizers[control.name]!.tick(at: time).compactMap { fire(control, $0) }
+        }
+    }
+
+    private func fire(_ control: Control, _ gesture: Gesture) -> Firing? {
+        control.actions[gesture].map { Firing(control: control.name, gesture: gesture, action: $0) }
+    }
+}
