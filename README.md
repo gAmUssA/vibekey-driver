@@ -32,6 +32,9 @@ First launch:
 
 Each control types a stored key binding. Set them from VibeKey itself (Ulanzi Studio must be quit):
 
+- **Menu → Bind Keys…** — one row per control: type a key name or click **Record** and press the key, then **Write**. With **Update config.json to match** on (default), the matching config control (`approve`, `deny`, `mic`, `dial-*`) is pointed at the new key and reloaded; the previous file is kept as `config.json.bak`.
+- Or from a shell:
+
 ```sh
 build/VibeKey.app/Contents/MacOS/VibeKey --bind check f16
 build/VibeKey.app/Contents/MacOS/VibeKey --bind x f17
@@ -119,8 +122,9 @@ swift test
 5. With a Claude Code agent waiting on a tool prompt in Rex, the menu-bar icon shows `1`; press the approve control and the agent proceeds.
 
 6. With Ulanzi Studio quit, `VibeKey --bind check f16` prints two `ack` lines; pressing Check then shows **Last: approve tap**.
+7. Menu → **Bind Keys…** → **Write** on the Check row shows "✓ Device now types f16; config already matches".
 
-Pass: all six observed.
+Pass: all seven observed.
 
 `tools/sniff.swift` is a read-only capture instrument used to write PROTOCOL.md; the app does not use it.
 
