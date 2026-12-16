@@ -21,6 +21,24 @@ signing_identity() {
     echo "${name:--}"
 }
 
+# Renders assets/icon/source.jpg into an .icns with every size macOS asks for.
+make_icns() {
+    local root="$1" out="$2"
+    local work="$root/build/icon-work"
+    rm -rf "$work"
+    mkdir -p "$work"
+    swift "$root/scripts/make_icon.swift" "$root/assets/icon/source.jpg" "$work/icon1024.png"
+    mkdir "$work/AppIcon.iconset"
+    local size
+    for size in 16 32 128 256 512; do
+        sips -z "$size" "$size" "$work/icon1024.png" --out "$work/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
+        sips -z $((size * 2)) $((size * 2)) "$work/icon1024.png" \
+            --out "$work/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$work/AppIcon.iconset" -o "$out"
+    rm -rf "$work"
+}
+
 main() {
     local root app
     root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -29,7 +47,8 @@ main() {
     swift build -c release --package-path "$root" --product VibeKey
 
     rm -rf "$app"
-    mkdir -p "$app/Contents/MacOS"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    make_icns "$root" "$app/Contents/Resources/AppIcon.icns"
     cp "$root/.build/release/VibeKey" "$app/Contents/MacOS/VibeKey"
     cat >"$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -39,6 +58,7 @@ main() {
     <key>CFBundleIdentifier</key><string>dev.vibekey.driver</string>
     <key>CFBundleName</key><string>VibeKey</string>
     <key>CFBundleExecutable</key><string>VibeKey</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.2.0</string>
     <key>CFBundleVersion</key><string>2</string>

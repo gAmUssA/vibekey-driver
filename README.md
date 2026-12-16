@@ -113,3 +113,8 @@ swift test
 Pass: all five observed.
 
 `tools/sniff.swift` is a read-only capture instrument used to write PROTOCOL.md; the app does not use it.
+
+## Icon
+
+`assets/icon/source.jpg` is AI-generated artwork (Google Gemini, `gemini-3.1-flash-image`, carries Google's SynthID watermark).
+`scripts/bundle.sh` runs `scripts/make_icon.swift` to cut the tile onto a transparent canvas and builds `AppIcon.icns` with `sips` and `iconutil`.

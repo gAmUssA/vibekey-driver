@@ -8,3 +8,4 @@ DerivedData/
 assets/icon/.banana-*
 # Global gitignore excludes .github; this repo ships its CI workflow.
 !.github/
+assets/icon/banana_*
