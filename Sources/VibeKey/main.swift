@@ -6,6 +6,8 @@ import VibeKeyCore
 let configURL = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent(".config/vibekey/config.json")
 
+/// Check and X must be assigned F16 / F17 in Ulanzi Studio: the Return / Escape they send by default
+/// would also reach the focused window. The menu's "Last: unmapped" line shows what the device sends.
 let defaultConfig = """
 {
   "schema_version": 1,
@@ -15,11 +17,11 @@ let defaultConfig = """
     { "name": "dial-left",  "usage": "0x46", "actions": { "tap": { "keystroke": "up" } } },
     { "name": "dial-right", "usage": "0x47", "actions": { "tap": { "keystroke": "down" } } },
     { "name": "dial-click", "usage": "0x48", "actions": {
-        "tap":  { "shell": "rex focus next --wrap" },
-        "hold": { "shell": "rex focus prev --wrap" } } },
-    { "name": "mic",    "usage": "0x2c", "modifiers": ["ctrl", "option"], "actions": {} },
-    { "name": "check",  "usage": "0x28", "actions": {} },
-    { "name": "cancel", "usage": "0x29", "actions": {} }
+        "tap":  { "agent": "focus" },
+        "hold": { "shell": "rex focus next --wrap" } } },
+    { "name": "mic",     "usage": "0x2c", "modifiers": ["ctrl", "option"], "actions": {} },
+    { "name": "approve", "usage": "0x6b", "actions": { "tap": { "agent": "approve" } } },
+    { "name": "deny",    "usage": "0x6c", "actions": { "tap": { "agent": "deny" } } }
   ]
 }
 
@@ -27,13 +29,20 @@ let defaultConfig = """
 
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
+    private static let pollInterval: TimeInterval = 3
+
     private let log = Logger(subsystem: "dev.vibekey", category: "app")
     private let listener = HIDListener()
+    private let rex = RexClient()
     private var engine: Engine?
     private var tickTimer: Timer?
+    private var pollTimer: Timer?
     private var statusItem: NSStatusItem!
+    private let menu = NSMenu()
     private let statusLine = NSMenuItem(title: "VibeKey: waiting for device", action: nil, keyEquivalent: "")
     private let lastLine = NSMenuItem(title: "Last: —", action: nil, keyEquivalent: "")
+    private let waitingHeader = NSMenuItem(title: "No agents waiting", action: nil, keyEquivalent: "")
+    private var waitingItems: [NSMenuItem] = []
 
     func applicationDidFinishLaunching(_: Notification) {
         buildMenu()
@@ -52,14 +61,20 @@ final class AppController: NSObject, NSApplicationDelegate {
         if !AXIsProcessTrusted() {
             log.notice("Accessibility not granted; keystroke actions will be dropped")
         }
+        pollTimer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pollAgents() }
+        }
+        pollAgents()
     }
 
     private func buildMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = NSImage(systemSymbolName: "dial.medium", accessibilityDescription: "VibeKey")
-        let menu = NSMenu()
+        statusItem.button?.imagePosition = .imageLeading
         menu.addItem(statusLine)
         menu.addItem(lastLine)
+        menu.addItem(.separator())
+        menu.addItem(waitingHeader)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open Config", action: #selector(openConfig), keyEquivalent: "o").target = self
         menu.addItem(withTitle: "Reload Config", action: #selector(reloadConfig), keyEquivalent: "r").target = self
@@ -92,12 +107,58 @@ final class AppController: NSObject, NSApplicationDelegate {
         AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
+    @objc private func focusWaiting(_ sender: NSMenuItem) {
+        guard let block = sender.representedObject as? String else { return }
+        let rex = rex
+        DispatchQueue.global(qos: .userInitiated).async { rex.perform(.focus(blockID: block)) }
+    }
+
+    private func pollAgents() {
+        let rex = rex
+        DispatchQueue.global(qos: .utility).async {
+            let waiting = AgentPicker.waiting(rex.statuses())
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.showWaiting(waiting) }
+            }
+        }
+    }
+
+    private func showWaiting(_ waiting: [AgentStatus]) {
+        statusItem.button?.title = waiting.isEmpty ? "" : " \(waiting.count)"
+        waitingHeader.title = waiting.isEmpty ? "No agents waiting" : "Waiting agents (oldest first):"
+        waitingItems.forEach(menu.removeItem)
+        waitingItems = waiting.map { agent in
+            let title = "\(agent.app ?? "agent") · \(agent.message ?? agent.kind ?? agent.state)"
+            let item = NSMenuItem(title: String(title.prefix(80)), action: #selector(focusWaiting(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = agent.blockID
+            return item
+        }
+        let headerIndex = menu.index(of: waitingHeader)
+        for (offset, item) in waitingItems.enumerated() {
+            menu.insertItem(item, at: headerIndex + 1 + offset)
+        }
+    }
+
     private func handle(_ bytes: [UInt8]) {
         guard var engine else { return }
+        let unmappedBefore = engine.unmappedPresses
         let firings = engine.handle(report: bytes, at: ProcessInfo.processInfo.systemUptime)
         self.engine = engine
+        if engine.unmappedPresses != unmappedBefore, let unmapped = engine.lastUnmapped {
+            lastLine.title = "Last: unmapped key \(String(format: "0x%02x", unmapped.usage))\(describe(unmapped.modifiers))"
+        }
         run(firings)
         scheduleTick()
+    }
+
+    private func describe(_ modifiers: ModifierSet) -> String {
+        var names: [String] = []
+        if modifiers.contains(.control) { names.append("ctrl") }
+        if modifiers.contains(.option) { names.append("option") }
+        if modifiers.contains(.shift) { names.append("shift") }
+        if modifiers.contains(.command) { names.append("cmd") }
+        return names.isEmpty ? "" : " + " + names.joined(separator: "+")
     }
 
     private func scheduleTick() {
@@ -118,9 +179,36 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func run(_ firings: [Firing]) {
         for firing in firings {
             lastLine.title = "Last: \(firing.control) \(firing.gesture.rawValue)"
-            ActionRunner.run(firing.action)
+            ActionRunner.run(firing.action, rex: rex) { [weak self] outcome in
+                MainActor.assumeIsolated {
+                    self?.lastLine.title = "Last: \(firing.control) \(firing.gesture.rawValue) — \(outcome)"
+                    self?.pollAgents()
+                }
+            }
         }
     }
+}
+
+/// `VibeKey --agent approve|deny|focus` runs one agent action and exits — for scripts, Stream Deck keys and testing.
+if let flag = CommandLine.arguments.firstIndex(of: "--agent") {
+    guard CommandLine.arguments.indices.contains(flag + 1),
+          let command = AgentCommand(rawValue: CommandLine.arguments[flag + 1])
+    else {
+        FileHandle.standardError.write(Data("usage: VibeKey --agent approve|deny|focus\n".utf8))
+        exit(2)
+    }
+    let rex = RexClient()
+    guard rex.rexPath != nil else {
+        FileHandle.standardError.write(Data("rex not found on the login-shell PATH — install Rex first\n".utf8))
+        exit(1)
+    }
+    guard let step = AgentPicker.step(for: command, statuses: rex.statuses()) else {
+        print("no agent is waiting")
+        exit(0)
+    }
+    rex.perform(step)
+    print(step)
+    exit(0)
 }
 
 let app = NSApplication.shared

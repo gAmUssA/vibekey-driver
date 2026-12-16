@@ -3,7 +3,7 @@
 Unofficial; not affiliated with or endorsed by Ulanzi.
 
 Native macOS menu-bar app that replaces Ulanzi Studio for the Ulanzi VibeKey (USB "AU05", VID `0xFFF1`, PID `0x00DD`).
-It reads the device's keyboard reports, listen-only, and maps each control's tap / double-tap / hold to shell commands or keystrokes.
+It reads the device's keyboard reports, listen-only, and maps each control's tap / double-tap / hold to shell commands, keystrokes, or actions on AI coding agents running in Rex terminals.
 It never sends anything to the device. Protocol notes: [PROTOCOL.md](PROTOCOL.md).
 
 ## Prerequisites
@@ -26,7 +26,7 @@ First launch:
 2. For `keystroke` actions: menu → **Grant Accessibility…** → enable VibeKey.
 3. Quit Ulanzi Studio and remove it from Login Items — while it runs, the device reports buttons only to Ulanzi Studio.
 
-Ad-hoc signing changes the app's identity on each rebuild, so macOS may ask for these permissions again.
+`scripts/bundle.sh` signs with your first "Apple Development" identity (override with `SIGN_IDENTITY`), so these grants survive rebuilds; without one it signs ad hoc and macOS may ask again after each build.
 
 ## Device setup
 
@@ -41,8 +41,10 @@ Current assignments:
 | Dial right | F14 | `0x47` |
 | Dial click | F15 | `0x48` |
 | Mic | Ctrl+Option+Space | `0x2c` + `["ctrl", "option"]` |
-| Check | Return | `0x28` |
-| X | Escape | `0x29` |
+| Check | Return by default — reassign to **F16** | `0x6b` (expected; confirm via the menu) |
+| X | Escape by default — reassign to **F17** | `0x6c` (expected; confirm via the menu) |
+
+Pressing a key no control maps shows **Last: unmapped key 0x..** in the menu — use that value as `usage`.
 
 ## Config
 
@@ -65,9 +67,29 @@ Operator-owned: the app writes it only when it is missing.
 - `hold_ms`, `double_tap_ms` (optional): gesture timing
 - `usage`: HID keyboard usage the device sends, decimal or `"0x.."` hex
 - `modifiers` (optional): `ctrl`, `shift`, `option`, `cmd` — must match what the device holds with the key
-- `actions`: any of `tap`, `doubleTap`, `hold`; each is `{"shell": "…"}` (run by `zsh -lc`) or `{"keystroke": "…"}`
+- `actions`: any of `tap`, `doubleTap`, `hold`; each is one of:
+  - `{"shell": "…"}` — run by `zsh -lc`
+  - `{"keystroke": "…"}` — synthesized key chord (needs Accessibility)
+  - `{"agent": "approve" | "deny" | "focus"}` — see Agent actions
 - A control with only `tap` fires on key-down with no delay; adding `doubleTap` delays `tap` by `double_tap_ms`
 - Keystroke names: `a`–`z`, `0`–`9`, `f1`–`f20`, `return`, `escape`, `tab`, `space`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`
+
+## Agent actions
+
+Claude Code reports its state to Rex (`rex block call program_status`): `working`, `blocked`, `idle`, `done`.
+VibeKey polls every Rex block, shows the number of blocked agents next to the menu-bar icon, and lists them in the menu (click one to jump to it).
+
+| Action | Longest-waiting agent shows a tool prompt (`approve Bash: …`) | Any other blocked prompt (e.g. folder trust) |
+|---|---|---|
+| `approve` | sends `1` (Yes) | focuses it — never answered blind |
+| `deny` | sends Escape (No) | focuses it |
+| `focus` | focuses it | focuses it |
+
+The same actions run from a shell, e.g. for a Stream Deck key:
+
+```sh
+build/VibeKey.app/Contents/MacOS/VibeKey --agent approve
+```
 
 ## Test
 
@@ -86,6 +108,8 @@ swift test
 3. Press and hold the dial click past `hold_ms`; the menu shows **Last: dial-click hold**.
 4. Press the mic button; your dictation app still starts (the app does not swallow keys).
 
-Pass: all four observed.
+5. With a Claude Code agent waiting on a tool prompt in Rex, the menu-bar icon shows `1`; press the approve control and the agent proceeds.
+
+Pass: all five observed.
 
 `tools/sniff.swift` is a read-only capture instrument used to write PROTOCOL.md; the app does not use it.

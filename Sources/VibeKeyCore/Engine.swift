@@ -10,6 +10,11 @@ public struct Engine: Sendable {
     private var recognizers: [String: GestureRecognizer]
     private var decoder = ReportDecoder()
 
+    /// Last key-down no control matched — shown in the menu so new device assignments can be read off.
+    public private(set) var lastUnmapped: KeyEvent?
+    /// Counts unmapped key-downs, so callers can tell a repeat of the same key from no new press.
+    public private(set) var unmappedPresses = 0
+
     public init(config: Config) {
         controls = config.controls
         recognizers = Dictionary(uniqueKeysWithValues: config.controls.map {
@@ -26,7 +31,13 @@ public struct Engine: Sendable {
         for event in decoder.decode(report) {
             guard let control = controls.first(where: {
                 $0.usage == event.usage && $0.modifiers == event.modifiers
-            }) else { continue }
+            }) else {
+                if event.phase == .down {
+                    lastUnmapped = event
+                    unmappedPresses += 1
+                }
+                continue
+            }
             let gestures = event.phase == .down
                 ? recognizers[control.name]!.press(at: time)
                 : recognizers[control.name]!.release(at: time)
