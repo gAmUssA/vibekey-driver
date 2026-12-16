@@ -21,21 +21,38 @@ signing_identity() {
     echo "${name:--}"
 }
 
-# Renders assets/icon/source.jpg into an .icns with every size macOS asks for.
-make_icns() {
-    local root="$1" out="$2"
+# Builds the app icon into Resources: an Icon Composer Assets.car showing the white device in Light Mode
+# and the black one in Dark Mode, plus AppIcon.icns for older macOS. Toolchains whose actool cannot
+# compile .icon files (before Xcode 26) get the black icon only.
+make_icon_resources() {
+    local root="$1" resources="$2"
     local work="$root/build/icon-work"
     rm -rf "$work"
-    mkdir -p "$work"
-    swift "$root/scripts/make_icon.swift" "$root/assets/icon/source.jpg" "$work/icon1024.png"
-    mkdir "$work/AppIcon.iconset"
-    local size
-    for size in 16 32 128 256 512; do
-        sips -z "$size" "$size" "$work/icon1024.png" --out "$work/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
-        sips -z $((size * 2)) $((size * 2)) "$work/icon1024.png" \
-            --out "$work/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
-    done
-    iconutil -c icns "$work/AppIcon.iconset" -o "$out"
+    mkdir -p "$work/AppIcon.icon/Assets" "$work/out"
+    cp "$root/assets/icon/icon.json" "$work/AppIcon.icon/icon.json"
+    swift "$root/scripts/make_icon.swift" --full-bleed \
+        "$root/assets/icon/source.jpg" "$work/AppIcon.icon/Assets/dark.png"
+    swift "$root/scripts/make_icon.swift" --full-bleed \
+        "$root/assets/icon/source-white.jpg" "$work/AppIcon.icon/Assets/light.png" "$root/assets/icon/source.jpg"
+
+    if xcrun actool "$work/AppIcon.icon" --compile "$work/out" --platform macosx \
+        --minimum-deployment-target 14.0 --app-icon AppIcon \
+        --output-partial-info-plist "$work/out/partial.plist" >"$work/actool.log" 2>&1 \
+        && [[ -f "$work/out/Assets.car" && -f "$work/out/AppIcon.icns" ]]; then
+        cp "$work/out/Assets.car" "$work/out/AppIcon.icns" "$resources/"
+    else
+        echo "bundle.sh: actool could not build the light/dark icon (needs Xcode 26+); using the black icon only" >&2
+        sed 's/^/  actool: /' "$work/actool.log" >&2
+        swift "$root/scripts/make_icon.swift" "$root/assets/icon/source.jpg" "$work/icon1024.png"
+        mkdir "$work/AppIcon.iconset"
+        local size
+        for size in 16 32 128 256 512; do
+            sips -z "$size" "$size" "$work/icon1024.png" --out "$work/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
+            sips -z $((size * 2)) $((size * 2)) "$work/icon1024.png" \
+                --out "$work/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+        done
+        iconutil -c icns "$work/AppIcon.iconset" -o "$resources/AppIcon.icns"
+    fi
     rm -rf "$work"
 }
 
@@ -48,7 +65,7 @@ main() {
 
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-    make_icns "$root" "$app/Contents/Resources/AppIcon.icns"
+    make_icon_resources "$root" "$app/Contents/Resources"
     cp "$root/.build/release/VibeKey" "$app/Contents/MacOS/VibeKey"
     cat >"$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -59,6 +76,7 @@ main() {
     <key>CFBundleName</key><string>VibeKey</string>
     <key>CFBundleExecutable</key><string>VibeKey</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.2.0</string>
     <key>CFBundleVersion</key><string>2</string>
