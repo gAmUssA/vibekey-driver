@@ -6,10 +6,31 @@ import VibeKeyCore
 enum ActionRunner {
     private static let log = Logger(subsystem: "dev.vibekey", category: "action")
 
-    static func run(_ action: Action) {
+    /// Runs one action; `report` receives a short outcome line for the menu, on the main queue.
+    static func run(_ action: Action, rex: RexClient, report: @escaping @Sendable (String) -> Void) {
         switch action {
         case let .shell(command): runShell(command)
         case let .keystroke(keystroke): post(keystroke)
+        case let .agent(command): runAgent(command, rex: rex, report: report)
+        }
+    }
+
+    /// Answers or focuses the longest-waiting agent. Status is read fresh so a stale badge never picks the target.
+    private static func runAgent(_ command: AgentCommand, rex: RexClient, report: @escaping @Sendable (String) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let outcome: String
+            if rex.rexPath == nil {
+                outcome = "rex not found — install Rex or add it to your login PATH"
+            } else if let step = AgentPicker.step(for: command, statuses: rex.statuses()) {
+                rex.perform(step)
+                switch step {
+                case let .sendKeys(block, keys): outcome = "\(command.rawValue): sent \(keys.joined(separator: " ")) to \(block.suffix(6))"
+                case let .focus(block): outcome = "\(command.rawValue): focused \(block.suffix(6))"
+                }
+            } else {
+                outcome = "\(command.rawValue): no agent is waiting"
+            }
+            DispatchQueue.main.async { report(outcome) }
         }
     }
 

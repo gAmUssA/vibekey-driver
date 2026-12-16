@@ -159,3 +159,77 @@ struct EngineTests {
         #expect(engine.handle(report: Captured.dialRight, at: 0.1) == [])
     }
 }
+
+/// `rex block call program_status` replies captured from Claude Code 2.1.348 on 2026-12-15.
+enum RexReplies {
+    static let toolApproval = #"{"records":[{"state":"blocked","kind":"permission","app":"claude-code","effective_app":"claude-code","msg":"approve Bash: touch vibekey-probe.txt","updated_at":"2026-12-15T23:50:45.69023-05:00","owner":{"pid":79742,"name":"2.1.348"}}]}"#
+    static let trustFolder = #"{"records":[{"state":"blocked","kind":"permission","app":"claude-code","effective_app":"claude-code","msg":"trust this folder","updated_at":"2026-12-15T23:49:30.795465-05:00","owner":{"pid":79742,"name":"2.1.348"}}]}"#
+    static let working = #"{"records":[{"state":"working","app":"claude-code","effective_app":"claude-code","msg":"Running rex block inspect","updated_at":"2026-12-15T23:49:12.870646-05:00","owner":{"pid":75926,"name":"2.1.348"}}]}"#
+    static let idle = #"{"records":[{"state":"idle","app":"claude-code","effective_app":"claude-code","updated_at":"2026-12-15T23:50:57.490215-05:00","owner":{"pid":79742,"name":"2.1.348"}}]}"#
+    static let none = #"{"records":[]}"#
+
+    static func status(_ block: String, _ reply: String) -> [AgentStatus] {
+        try! AgentStatusParser.parse(blockID: block, json: Data(reply.utf8))
+    }
+}
+
+struct AgentTests {
+    @Test func parsesBlockedToolApproval() throws {
+        let status = try #require(RexReplies.status("block:a", RexReplies.toolApproval).first)
+        #expect(status.isWaiting)
+        #expect(status.isToolApproval)
+        #expect(status.message == "approve Bash: touch vibekey-probe.txt")
+        #expect(status.updatedAt != nil)
+    }
+
+    @Test func trustPromptIsWaitingButNotAToolApproval() throws {
+        let status = try #require(RexReplies.status("block:a", RexReplies.trustFolder).first)
+        #expect(status.isWaiting)
+        #expect(!status.isToolApproval)
+    }
+
+    @Test func blockWithoutRecordsHasNoStatus() {
+        #expect(RexReplies.status("block:a", RexReplies.none).isEmpty)
+    }
+
+    @Test func noWaitingAgentMeansNoStep() {
+        let statuses = RexReplies.status("block:a", RexReplies.working) + RexReplies.status("block:b", RexReplies.idle)
+        #expect(AgentPicker.step(for: .approve, statuses: statuses) == nil)
+    }
+
+    @Test func approveSendsOneToToolApproval() {
+        let statuses = RexReplies.status("block:a", RexReplies.toolApproval)
+        #expect(AgentPicker.step(for: .approve, statuses: statuses) == .sendKeys(blockID: "block:a", keys: ["1"]))
+        #expect(AgentPicker.step(for: .deny, statuses: statuses) == .sendKeys(blockID: "block:a", keys: ["escape"]))
+    }
+
+    @Test func approveNeverAnswersTrustPromptBlind() {
+        let statuses = RexReplies.status("block:t", RexReplies.trustFolder)
+        #expect(AgentPicker.step(for: .approve, statuses: statuses) == .focus(blockID: "block:t"))
+        #expect(AgentPicker.step(for: .deny, statuses: statuses) == .focus(blockID: "block:t"))
+    }
+
+    @Test func longestWaitingAgentGoesFirst() {
+        // trustFolder is 23:49:30, toolApproval 23:50:45 — the older one is the target.
+        let statuses = RexReplies.status("block:new", RexReplies.toolApproval)
+            + RexReplies.status("block:old", RexReplies.trustFolder)
+        #expect(AgentPicker.waiting(statuses).map(\.blockID) == ["block:old", "block:new"])
+        #expect(AgentPicker.step(for: .focus, statuses: statuses) == .focus(blockID: "block:old"))
+    }
+
+    @Test func configAcceptsAgentActionsAndRejectsUnknownOnes() throws {
+        let ok = #"{"schema_version": 1, "controls": [{"name": "approve", "usage": "0x6b", "actions": {"tap": {"agent": "approve"}}}]}"#
+        #expect(try Config(json: Data(ok.utf8)).controls.first?.actions[.tap] == .agent(.approve))
+        let bad = #"{"schema_version": 1, "controls": [{"name": "x", "usage": 1, "actions": {"tap": {"agent": "yolo"}}}]}"#
+        #expect(throws: ConfigError.unknownAgentCommand("yolo")) { try Config(json: Data(bad.utf8)) }
+    }
+
+    @Test func engineRecordsUnmappedKeyDowns() {
+        var engine = Engine(config: try! Config(json: Data(#"{"schema_version": 1, "controls": []}"#.utf8)))
+        _ = engine.handle(report: Captured.check, at: 0)
+        _ = engine.handle(report: Captured.idle, at: 0.1)
+        _ = engine.handle(report: Captured.check, at: 0.2)
+        #expect(engine.lastUnmapped == KeyEvent(usage: 0x28, modifiers: [], phase: .down))
+        #expect(engine.unmappedPresses == 2)
+    }
+}

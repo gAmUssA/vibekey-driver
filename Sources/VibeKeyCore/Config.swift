@@ -6,6 +6,7 @@ public enum ConfigError: Error, Equatable, CustomStringConvertible {
     case badUsage(String)
     case unsupportedSchema(Int)
     case emptyAction(control: String, gesture: Gesture)
+    case unknownAgentCommand(String)
 
     public var description: String {
         switch self {
@@ -18,7 +19,9 @@ public enum ConfigError: Error, Equatable, CustomStringConvertible {
         case let .unsupportedSchema(version):
             "Config schema_version \(version) is not supported — set \"schema_version\": 1."
         case let .emptyAction(control, gesture):
-            "Control \"\(control)\" gesture \(gesture.rawValue) needs exactly one of \"shell\" or \"keystroke\"."
+            "Control \"\(control)\" gesture \(gesture.rawValue) needs exactly one of \"shell\", \"keystroke\" or \"agent\"."
+        case let .unknownAgentCommand(name):
+            "Unknown agent command \"\(name)\" — use approve, deny or focus."
         }
     }
 }
@@ -26,6 +29,7 @@ public enum ConfigError: Error, Equatable, CustomStringConvertible {
 public enum Action: Equatable, Sendable {
     case shell(String)
     case keystroke(Keystroke)
+    case agent(AgentCommand)
 }
 
 public struct Control: Equatable, Sendable {
@@ -74,10 +78,18 @@ private struct RawControl: Decodable {
             guard let gesture = Gesture(rawValue: key) else {
                 throw ConfigError.badUsage("gesture \(key) — use tap, doubleTap or hold")
             }
-            switch (raw.shell, raw.keystroke) {
-            case let (shell?, nil): actions[gesture] = .shell(shell)
-            case let (nil, keys?): actions[gesture] = .keystroke(try Keystroke(parse: keys))
-            default: throw ConfigError.emptyAction(control: name, gesture: gesture)
+            switch (raw.shell, raw.keystroke, raw.agent) {
+            case let (shell?, nil, nil):
+                actions[gesture] = .shell(shell)
+            case let (nil, keys?, nil):
+                actions[gesture] = .keystroke(try Keystroke(parse: keys))
+            case let (nil, nil, command?):
+                guard let parsed = AgentCommand(rawValue: command) else {
+                    throw ConfigError.unknownAgentCommand(command)
+                }
+                actions[gesture] = .agent(parsed)
+            default:
+                throw ConfigError.emptyAction(control: name, gesture: gesture)
             }
         }
         return Control(
@@ -92,6 +104,7 @@ private struct RawControl: Decodable {
 private struct RawAction: Decodable {
     let shell: String?
     let keystroke: String?
+    let agent: String?
 }
 
 /// Accepts 70 or "0x46".
