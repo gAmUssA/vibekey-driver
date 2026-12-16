@@ -130,18 +130,16 @@ final class ControlCenterModel {
         installingPreset = true
         presetProgress = "Applying \(preset.title)…"
         Thread { [weak self] in
-            let result = Result {
-                try PresetInstaller.install(preset) { line in
-                    DispatchQueue.main.async { MainActor.assumeIsolated { self?.presetProgress = line } }
-                }
-            }
+            var written = 0
+            let result = Result { try PresetInstaller.install(preset) { _ in written += 1 } }
+            let steps = written
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.installingPreset = false
                     switch result {
                     case .success:
-                        self.presetProgress = "\(preset.title) applied"
+                        self.presetProgress = "\(preset.title) applied — \(steps - 1) keys written, config updated"
                         self.drafts.removeAll()
                         self.writeStates.removeAll()
                         self.loadConfig()
