@@ -72,10 +72,13 @@ final class BatteryMonitor {
         return true
     }
 
-    /// Call when the pad is known to be awake, i.e. it just sent a key.
-    func refreshIfStale() {
+    /// Called on connection, a press, or an explicit retry. Never poll a sleeping pad.
+    @discardableResult
+    func refreshIfStale() -> Bool {
         let now = ProcessInfo.processInfo.systemUptime
-        guard let device, Self.isDue(now: now, lastReading: lastReading, lastRequest: lastRequest) else { return }
+        guard let device, Self.isDue(now: now, lastReading: lastReading, lastRequest: lastRequest) else {
+            return false
+        }
         lastRequest = now
         nonisolated(unsafe) let target = device
         // Off the main thread: a stalled USB transfer must not freeze the menu.
@@ -83,5 +86,6 @@ final class BatteryMonitor {
             let report = VendorProtocol.report(message: BatteryStatus.request)
             IOHIDDeviceSetReport(target, kIOHIDReportTypeOutput, CFIndex(VendorProtocol.reportID), report, report.count)
         }
+        return true
     }
 }

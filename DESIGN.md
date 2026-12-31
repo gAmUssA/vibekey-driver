@@ -14,12 +14,13 @@ Direction for every VibeKey surface. Source: the app icon (`assets/icon/`), whic
 | Device body | white `#F4F5F7` → `#E2E4E9` | graphite `#3A3C40` → `#232427` | the drawn device only |
 | Dial metal | brushed aluminium `#C9CCD1` → `#8E9298` | same | the dial |
 | Signature ring | violet `#8B5CF6` → cyan `#38BDF8` | same | the dial ring only; brightens on live input |
-| Approve | mint `#34D399` | same | check glyph |
-| Deny | coral `#F87171` | same | X glyph |
+| Approve | deep mint `#16845E` | mint `#34D399` | check glyph |
+| Deny | deep coral `#C64444` | coral `#F87171` | X glyph |
 | Accent | system accent colour | same | selection and primary button |
 
 - The ring gradient is the single signature element; nothing else glows.
 - Everything outside the drawn device uses system semantic colours.
+- Check and X follow the pad finish to stay distinct from the key surface. Labels outside the pad follow the window appearance.
 
 ## Motion
 

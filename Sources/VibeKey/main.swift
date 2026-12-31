@@ -40,14 +40,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pollTimer: Timer?
     private var statusItem: NSStatusItem!
     private let battery = BatteryMonitor()
-    private var connected = false
-    /// Not remembered across launches, so a relaunched app always works.
-    private var paused = false
     private let heldKeys = HeldKeys()
     private let menu = NSMenu()
-    private let statusLine = NSMenuItem(title: "VibeKey: waiting for device", action: nil, keyEquivalent: "")
-    private let lastLine = NSMenuItem(title: "Last: —", action: nil, keyEquivalent: "")
-    private let waitingHeader = NSMenuItem(title: "No agents waiting", action: nil, keyEquivalent: "")
+    private let statusLine = NSMenuItem(title: "Receiver disconnected", action: nil, keyEquivalent: "")
+    private let lastLine = NSMenuItem()
+    private let waitingHeader = NSMenuItem(title: "Waiting agents · Oldest first", action: nil, keyEquivalent: "")
+    private let waitingDivider = NSMenuItem.separator()
+    private let accessibilityItem = NSMenuItem(
+        title: "Grant Accessibility…", action: #selector(requestAccessibility), keyEquivalent: "")
     private let djiItem = NSMenuItem(title: "DJI Mic…", action: #selector(showDJIMic), keyEquivalent: "")
     private let stopDJIItem = NSMenuItem(title: "Stop DJI Mic", action: #selector(stopDJIMic), keyEquivalent: "")
     private let pauseItem = NSMenuItem(title: "Pause Key Actions", action: #selector(togglePause), keyEquivalent: "")
@@ -60,6 +60,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var liveDecoder = ReportDecoder()
 
     func applicationDidFinishLaunching(_: Notification) {
+        NSApp.mainMenu = ControlEditingMenu.make()
         DJICoreAudio.shared.start()
         buildMenu()
         reloadConfig()
@@ -77,7 +78,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         listener.onConnectionChange = { [weak self] connected in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.connected = connected
                 if !connected {
                     self.liveDecoder = ReportDecoder()
                     self.cancelPresses { $0.disconnect() }
@@ -90,10 +90,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.controlCenter.model.battery = status
             self?.showStatus()
         }
+        controlCenter.model.readBattery = { [weak self] in self?.battery.refreshIfStale() ?? false }
         battery.start()
-        if !listener.start() {
-            statusLine.title = "No Input Monitoring access — grant it in System Settings, then relaunch"
-        }
+        controlCenter.model.inputAvailable = listener.start()
+        showStatus()
         if !AXIsProcessTrusted() {
             log.notice("Accessibility not granted; keystroke actions will be dropped")
         }
@@ -111,44 +111,32 @@ extension AppController {
     }
 
     private func showStatus() {
-        let state = !connected ? "disconnected" : paused ? "paused" : "connected"
-        let charge = connected ? controlCenter.model.battery.map { " · battery \($0.text)" } ?? "" : ""
-        statusLine.title = "VibeKey: \(state)\(charge)"
+        statusLine.title = controlCenter.model.statusText
+        statusItem.button?.toolTip = "VibeKey · " + statusLine.title
     }
 
     private func buildMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = NSImage(systemSymbolName: "dial.medium", accessibilityDescription: "VibeKey")
         statusItem.button?.imagePosition = .imageLeading
-        menu.addItem(statusLine)
-        menu.addItem(lastLine)
-        menu.addItem(.separator())
-        menu.addItem(waitingHeader)
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Customize VibeKey…", action: #selector(showControlCenter), keyEquivalent: ",").target = self
         menu.delegate = self
-        djiItem.target = self
-        menu.addItem(djiItem)
-        stopDJIItem.target = self
-        menu.addItem(stopDJIItem)
         microphoneItem.submenu = NSMenu()
-        menu.addItem(microphoneItem)
-        menu.addItem(.separator())
-        pauseItem.target = self
-        menu.addItem(pauseItem)
-        loginItem.target = self
-        menu.addItem(loginItem)
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Open Config", action: #selector(openConfig), keyEquivalent: "o").target = self
-        menu.addItem(withTitle: "Reload Config", action: #selector(reloadConfig), keyEquivalent: "r").target = self
-        menu.addItem(withTitle: "Grant Accessibility…", action: #selector(requestAccessibility), keyEquivalent: "")
-            .target = self
+        menu.items = [
+            statusLine, lastLine, .separator(), waitingHeader, waitingDivider,
+            NSMenuItem(title: "Customize VibeKey…", action: #selector(showControlCenter), keyEquivalent: ","),
+            pauseItem, .separator(), djiItem, stopDJIItem, microphoneItem, .separator(),
+            loginItem, accessibilityItem,
+            NSMenuItem(title: "Open Config", action: #selector(openConfig), keyEquivalent: "o"),
+            NSMenuItem(title: "Reload Config", action: #selector(reloadConfig(_:)), keyEquivalent: "r")
+        ]
+        for item in menu.items where item.action != nil { item.target = self }
+        showWaiting([])
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit VibeKey", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
     }
 
-    @objc private func reloadConfig() {
+    @objc private func reloadConfig(_ sender: NSMenuItem? = nil) {
         do {
             if !FileManager.default.fileExists(atPath: configURL.path) {
                 try FileManager.default.createDirectory(
@@ -158,14 +146,15 @@ extension AppController {
             let config = try Config(json: Data(contentsOf: configURL))
             if engine == nil {
                 engine = Engine(config: config)
-                cancelPresses { $0.setPaused(self.paused) }
+                cancelPresses { $0.setPaused(self.controlCenter.model.actionsPaused) }
             } else {
                 cancelPresses { $0.reload(config) }
             }
-            lastLine.title = "Config loaded"
+            lastLine.title = sender == nil ? "" : "Config reloaded"
             controlCenter.model.loadConfig()
         } catch {
-            lastLine.title = "Config error: \(error) — fix \(configURL.path) and Reload"
+            lastLine.title = "Fix config.json and choose Reload Config. \(error)"
+            controlCenter.model.loadConfig()
             log.error("config: \(String(describing: error), privacy: .public)")
         }
     }
@@ -197,8 +186,9 @@ extension AppController {
     }
 
     @objc private func togglePause() {
-        paused.toggle()
-        cancelPresses { $0.setPaused(self.paused) }
+        controlCenter.model.actionsPaused.toggle()
+        let paused = controlCenter.model.actionsPaused
+        cancelPresses { $0.setPaused(paused) }
         pauseItem.state = paused ? .on : .off
         statusItem.button?.appearsDisabled = paused
         showStatus()
@@ -206,9 +196,9 @@ extension AppController {
 
     @objc private func toggleLoginItem() {
         do {
-            if let message = try LoginItem.toggle() { lastLine.title = message }
+            lastLine.title = try LoginItem.toggle() ?? ""
         } catch {
-            lastLine.title = "Launch at login not changed: \(error.localizedDescription)"
+            lastLine.title = "Couldn’t change Launch at Login. \(error.localizedDescription)"
             log.error("login item: \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -237,9 +227,12 @@ extension AppController {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         let dji = controlCenter.model.dji
+        lastLine.isHidden = lastLine.title.isEmpty
+        accessibilityItem.isHidden = AXIsProcessTrusted()
         djiItem.state = dji.enabled ? .on : .off
         stopDJIItem.isHidden = !dji.listening
         loginItem.state = LoginItem.menuState
+        loginItem.title = loginItem.state == .mixed ? "Allow Launch at Login…" : "Launch at Login"
         updateMicrophones()
     }
 
@@ -266,7 +259,8 @@ extension AppController {
 
     private func showWaiting(_ waiting: [AgentStatus]) {
         statusItem.button?.title = waiting.isEmpty ? "" : " \(waiting.count)"
-        waitingHeader.title = waiting.isEmpty ? "No agents waiting" : "Waiting agents (oldest first):"
+        waitingHeader.isHidden = waiting.isEmpty
+        waitingDivider.isHidden = waiting.isEmpty
         waitingItems.forEach(menu.removeItem)
         waitingItems = waiting.map { agent in
             let title = "\(agent.app ?? "agent") · \(agent.message ?? agent.kind ?? agent.state)"
@@ -323,7 +317,7 @@ extension AppController {
             lastLine.title = "Last: \(firing.control) \(firing.gesture.rawValue)"
             ActionRunner.run(firing, held: heldKeys, rex: rex) { [weak self] outcome in
                 MainActor.assumeIsolated {
-                    self?.lastLine.title = "Last: \(firing.control) \(firing.gesture.rawValue) — \(outcome)"
+                    self?.lastLine.title = "Last: \(firing.control) \(firing.gesture.rawValue) · \(outcome)"
                     self?.pollAgents()
                 }
             }
