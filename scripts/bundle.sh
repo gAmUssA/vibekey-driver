@@ -82,7 +82,7 @@ main() {
     <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.10.0</string>
-    <key>CFBundleVersion</key><string>11</string>
+    <key>CFBundleVersion</key><string>12</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>VibeKey listens for Link taps on your paired DJI Mic 2 to trigger shortcuts you choose.</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>

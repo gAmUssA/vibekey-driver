@@ -31,7 +31,11 @@ struct DJIPracticeView: View {
     }
 
     @ViewBuilder private var feedback: some View {
-        if let message = mic.message, !mic.showingPreview || !mic.linkFailed {
+        if mic.paused, let message = mic.message {
+            DJIAudioRecoveryView(state: state, message: message)
+        } else if mic.source == .mic2Bluetooth && !mic.listening && !mic.showingPreview && state.audio.routed {
+            DJIAudioRecoveryView(state: state, message: "Choose a different input, output and alert device.")
+        } else if let message = mic.message, !mic.showingPreview || !mic.linkFailed {
             VStack(spacing: 6) {
                 if mic.linkFailed {
                     Label("Link unavailable", systemImage: "exclamationmark.triangle").font(.headline)
@@ -78,6 +82,9 @@ struct DJIPracticeView: View {
         if gesture.pending { return "Tap again within 0.8 seconds or wait." }
         if mic.canEnable { return "Enable shortcuts to use \(profile.name) in other apps." }
         if mic.showingPreview && mic.ready { return "Use the transmitter to verify the physical button." }
+        if mic.source == .mic2Bluetooth && mic.ready && mic.testCount == 0 {
+            return "Press and release deliberately. Mic 2 can miss very quick taps."
+        }
         if let result = gesture.result, profile[result].isEmpty { return "Assign one in Shortcuts." }
         if gesture.expectsStop { return "This preview leaves your dictation app alone." }
         switch profile.mode {

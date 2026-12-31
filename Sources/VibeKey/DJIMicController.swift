@@ -5,6 +5,7 @@ import VibeKeyCore
 
 enum DJIMicEvent {
     case progress(String)
+    case paused(String, settings: DJISystemPane?)
     case ready
     case tap(DJITap)
     case failed(String, settings: DJISystemPane? = nil)
@@ -39,6 +40,7 @@ final class DJIMicController {
     private(set) var message: String?
     private(set) var recoveryPane: DJISystemPane?
     private(set) var linkFailed = false
+    private(set) var paused = false
     private(set) var sentCount = 0
     private(set) var tapPulse = 0
     @ObservationIgnored var selectorVisible: () -> Bool
@@ -176,6 +178,7 @@ final class DJIMicController {
 
     private func clearNotice() {
         linkFailed = false
+        paused = false
         recoveryPane = nil
         message = nil
     }
@@ -223,6 +226,12 @@ final class DJIMicController {
         case let .progress(text):
             resetSession()
             message = text
+        case let .paused(detail, pane):
+            if ready { verifiedDevice = nil }
+            resetSession()
+            paused = true
+            recoveryPane = pane
+            message = detail
         case .ready:
             beginSession(at: now)
         case let .failed(reason, pane):
@@ -231,23 +240,27 @@ final class DJIMicController {
             recoveryPane = pane
             message = reason
         case let .tap(tap):
-            guard session?.receive(tap, now: now) != nil else { return }
-            preview.reset()
-            showingPreview = false
-            tapPulse &+= 1
-            if enabled && profile.mode == .timedSelector {
-                if hardware.phase == nil {
-                    guard let app = foreground() else { return }
-                    target = app
-                } else if !selectorVisible() || target != foreground() {
-                    hardware.cancel()
-                    target = nil
-                    return
-                }
-            }
-            let time = profile.mode == .timedSelector ? tap.began : tap.ended
-            hardware.tap(at: time, profile: profile)
+            handleTap(tap, now: now)
         }
+    }
+
+    private func handleTap(_ tap: DJITap, now: TimeInterval) {
+        guard session?.receive(tap, now: now) != nil else { return }
+        preview.reset()
+        showingPreview = false
+        tapPulse &+= 1
+        if enabled && profile.mode == .timedSelector {
+            if hardware.phase == nil {
+                guard let app = foreground() else { return }
+                target = app
+            } else if !selectorVisible() || target != foreground() {
+                hardware.cancel()
+                target = nil
+                return
+            }
+        }
+        let time = profile.mode == .timedSelector ? tap.began : tap.ended
+        hardware.tap(at: time, profile: profile)
     }
 
     func finishTaps() { gesture.advance() }

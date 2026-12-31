@@ -1,6 +1,6 @@
 # 3. Use DJI Link taps for a dictation shortcut
 
-Status: accepted, amended 2026-12-31 for profiles, preview and timed selection
+Status: accepted, amended 2026-12-31 for profiles, timed selection and Mic 2 audio recovery
 
 Date: 2026-12-30
 
@@ -27,6 +27,14 @@ The [reference app](https://github.com/Misakago/dji-vibe-mic/blob/18095998fc8a6b
 - **Dictation Only** sends the toggle immediately. **Multi-Tap** groups single, double and triple Link pulses only when extra shortcuts are assigned.
 - **Timed Selector** runs one monotonic schedule for the visible highlight and the second-press decision. A nonactivating panel leaves focus with the current app. Confirm only when the observed press and its delivery land within the same visible beat. Cancel on expiry, focus change, interruption or a hidden panel. Only the timed Send action permits an unmodified Return.
 - After timed Dictate, the next press toggles immediately. The app tracks only its own keystroke. A reset in Device clears the expectation if the user stopped dictation elsewhere.
+
+## Mic 2 audio recovery
+
+Opening the serial channel while macOS used Mic 2 for headset audio produced control packets with no button reports. Changing the defaults after opening did not recover that stream. A fresh open with idle audio produced valid Link status. Closing the channel could disconnect the whole Bluetooth link, including when the old report deadline closed it.
+
+Wait for macOS to publish the matching audio device and for it to remain idle for five seconds. A missing profile or a failed open still has a deadline. Missing reports on an open channel now disarm delivery and cancel pending gestures without tearing down Bluetooth. The first fresh status after a gap reestablishes a baseline. The app still releases the channel on an explicit stop, sleep, exit or physical disconnect.
+
+Observe the three default [Core Audio routes](https://developer.apple.com/documentation/coreaudio/kaudiohardwarepropertydefaultsystemoutputdevice) in memory. Never change them automatically. Show **Restore Audio** only when the previous destinations are known and available for every affected role. Recheck device identity and eligibility on click and skip a role if it has moved away from Mic 2. Keep output and system sounds independent even when both use the same speakers. Offer Sound settings as the fallback.
 
 ## Consequences
 

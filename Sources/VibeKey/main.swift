@@ -60,6 +60,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var liveDecoder = ReportDecoder()
 
     func applicationDidFinishLaunching(_: Notification) {
+        DJICoreAudio.shared.start()
         buildMenu()
         reloadConfig()
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
@@ -179,6 +180,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         releaseHeldKeys()
         stopDJIMic(notification)
+        DJICoreAudio.shared.stop()
     }
 
     /// Lets go of hold-to-talk keys when their release may never arrive.
