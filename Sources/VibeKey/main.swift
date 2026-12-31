@@ -43,6 +43,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var connected = false
     /// Not remembered across launches, so a relaunched app always works.
     private var paused = false
+    private let heldKeys = HeldKeys()
     private let menu = NSMenu()
     private let statusLine = NSMenuItem(title: "VibeKey: waiting for device", action: nil, keyEquivalent: "")
     private let lastLine = NSMenuItem(title: "Last: —", action: nil, keyEquivalent: "")
@@ -78,7 +79,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.connected = connected
-                if !connected { self.releaseHeldKeys() }
+                if !connected {
+                    self.liveDecoder = ReportDecoder()
+                    self.cancelPresses { $0.disconnect() }
+                }
                 self.controlCenter.model.connected = connected
                 self.showStatus()
             }
@@ -150,8 +154,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try defaultConfig.write(to: configURL, atomically: true, encoding: .utf8)
             }
             let config = try Config(json: Data(contentsOf: configURL))
-            releaseHeldKeys()
-            engine = Engine(config: config)
+            if engine == nil {
+                engine = Engine(config: config)
+                cancelPresses { $0.setPaused(self.paused) }
+            } else {
+                cancelPresses { $0.reload(config) }
+            }
             lastLine.title = "Config loaded"
             controlCenter.model.loadConfig()
         } catch {
@@ -174,9 +182,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Lets go of hold-to-talk keys when their release may never arrive.
-    @objc private func releaseHeldKeys() {
+    @objc private func releaseHeldKeys() { cancelPresses { $0.cancel() } }
+
+    private func cancelPresses(_ change: (inout Engine) -> [Firing]) {
         guard var engine else { return }
-        let releases = engine.reset()
+        let releases = change(&engine)
         self.engine = engine
         run(releases)
         scheduleTick()
@@ -184,7 +194,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func togglePause() {
         paused.toggle()
-        releaseHeldKeys()
+        cancelPresses { $0.setPaused(self.paused) }
         pauseItem.state = paused ? .on : .off
         statusItem.button?.appearsDisabled = paused
         showStatus()
@@ -268,10 +278,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handle(_ bytes: [UInt8]) {
         if let report = KeyboardReport(bytes: bytes) {
-            liveDecoder.decode(report).forEach(controlCenter.model.handle)
+            let events = liveDecoder.decode(report)
+            events.forEach(controlCenter.model.handle)
+            if events.contains(where: { $0.phase == .down }) { battery.refreshIfStale() }
         }
-        battery.refreshIfStale()
-        guard !paused, var engine else { return }
+        guard var engine else { return }
         let unmappedBefore = engine.unmappedPresses
         let firings = engine.handle(report: bytes, at: ProcessInfo.processInfo.systemUptime)
         self.engine = engine
@@ -309,7 +320,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func run(_ firings: [Firing]) {
         for firing in firings {
             lastLine.title = "Last: \(firing.control) \(firing.gesture.rawValue)"
-            ActionRunner.run(firing.action, phase: firing.phase, rex: rex) { [weak self] outcome in
+            ActionRunner.run(firing, held: heldKeys, rex: rex) { [weak self] outcome in
                 MainActor.assumeIsolated {
                     self?.lastLine.title = "Last: \(firing.control) \(firing.gesture.rawValue) — \(outcome)"
                     self?.pollAgents()

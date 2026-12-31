@@ -7,11 +7,13 @@ enum ActionRunner {
     private static let log = Logger(subsystem: "dev.vibekey", category: "action")
 
     /// Runs one action; `report` receives a short outcome line for the menu, on the main queue.
-    static func run(_ action: Action, phase: KeyEvent.Phase = .down, rex: RexClient, report: @escaping @Sendable (String) -> Void) {
-        switch action {
+    @MainActor
+    static func run(_ firing: Firing, held: HeldKeys, rex: RexClient, report: @escaping @Sendable (String) -> Void) {
+        switch firing.action {
         case let .shell(command): runShell(command)
         case let .keystroke(keystroke): post(keystroke)
-        case let .holdKeystroke(keystroke): post(keystroke, phase: phase)
+        case let .holdKeystroke(keystroke):
+            if firing.phase == .down { held.press(keystroke, for: firing.control) } else { held.release(firing.control) }
         case let .agent(command, app): runAgent(command, app: app, rex: rex, report: report)
         }
     }
@@ -60,18 +62,12 @@ enum ActionRunner {
     @discardableResult
     static func post(_ keystroke: Keystroke) -> Bool {
         guard let events = keyboardEvents(for: keystroke) else { return false }
-        for event in events { event.post(tap: .cghidEventTap) }
+        events.down.post(tap: .cghidEventTap)
+        events.up.post(tap: .cghidEventTap)
         return true
     }
 
-    /// Posts one edge of a held key; the caller must post the matching `.up`.
-    private static func post(_ keystroke: Keystroke, phase: KeyEvent.Phase) {
-        guard let events = keyboardEvents(for: keystroke) else { return }
-        events[phase == .down ? 0 : 1].post(tap: .cghidEventTap)
-    }
-
-    /// The key-down and key-up pair for a keystroke, in that order.
-    static func keyboardEvents(for keystroke: Keystroke) -> [CGEvent]? {
+    static func keyboardEvents(for keystroke: Keystroke) -> (down: CGEvent, up: CGEvent)? {
         var flags = CGEventFlags()
         if keystroke.modifiers.contains(.control) { flags.insert(.maskControl) }
         if keystroke.modifiers.contains(.shift) { flags.insert(.maskShift) }
@@ -90,8 +86,8 @@ enum ActionRunner {
             keyDown.type = .flagsChanged
             keyUp.type = .flagsChanged
             keyDown.flags = flags.union(.maskSecondaryFn)
-            keyUp.flags = flags.subtracting(.maskSecondaryFn)
+            keyUp.flags = []
         }
-        return [keyDown, keyUp]
+        return (keyDown, keyUp)
     }
 }

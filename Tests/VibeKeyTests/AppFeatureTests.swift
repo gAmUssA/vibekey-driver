@@ -5,38 +5,99 @@ import Testing
 
 struct AppFeatureTests {
     @Test func fnAloneIsAFlagChangePair() throws {
-        let events = try #require(ActionRunner.keyboardEvents(for: try Keystroke(parse: "fn")))
+        let pair = try #require(ActionRunner.keyboardEvents(for: try Keystroke(parse: "ctrl+fn")))
+        let events = [pair.down, pair.up]
         #expect(events.map(\.type) == [.flagsChanged, .flagsChanged])
         #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [0x3F, 0x3F])
         #expect(events.map { $0.flags.contains(.maskSecondaryFn) } == [true, false])
+        // Nothing may stay held after the release, Control included.
+        #expect(pair.up.flags.isDisjoint(with: [.maskControl, .maskSecondaryFn]))
     }
 
     @Test func fnChordCarriesTheFnFlagOnBothEdges() throws {
-        let events = try #require(ActionRunner.keyboardEvents(for: try Keystroke(parse: "fn+cmd+a")))
+        let pair = try #require(ActionRunner.keyboardEvents(for: try Keystroke(parse: "fn+cmd+a")))
+        let events = [pair.down, pair.up]
         #expect(events.map(\.type) == [.keyDown, .keyUp])
         for event in events { #expect(event.flags.isSuperset(of: [.maskSecondaryFn, .maskCommand])) }
     }
 
-    @Test func recorderTakesFnOnlyWhenPressedAlone() {
+    @MainActor
+    struct Recorder {
+        let model = ControlCenterModel(config: URL(fileURLWithPath: "/dev/null"), onConfigChanged: {})
+        func flags(_ code: UInt16, _ flags: NSEvent.ModifierFlags) { _ = model.recorded(isFlags: true, keyCode: code, flags: flags) }
+        func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags) { _ = model.recorded(isFlags: false, keyCode: code, flags: flags) }
+    }
+
+    /// The pad cannot store Fn, so recording it must not quietly keep the rest of the chord.
+    @MainActor
+    @Test func deviceRecordingRefusesFnAndKeepsTheDraft() {
+        for useKey in [true, false] {
+            let recorder = Recorder()
+            recorder.model.drafts[.check] = "f16"
+            recorder.model.recording = .binding(.check)
+            recorder.flags(0x3F, .function)
+            if useKey { recorder.key(0x00, [.function, .command]) } else { recorder.flags(0x3F, []) }
+            #expect(recorder.model.drafts[.check] == "f16")
+            #expect(recorder.model.recording == nil)
+            guard case .failed = recorder.model.writeStates[.check] else {
+                Issue.record("expected an explanation")
+                continue
+            }
+        }
+    }
+
+    @MainActor
+    @Test func deviceRecordingStillTakesArrowsAndFunctionKeys() {
+        for (code, name) in [(UInt16(0x7E), "up"), (0x60, "f5")] {
+            let recorder = Recorder()
+            recorder.model.recording = .binding(.check)
+            recorder.key(code, .function)
+            #expect(recorder.model.drafts[.check] == name)
+        }
+    }
+
+    @Test func fnChordsOfModifiersRecordInEitherOrder() {
         var fn = FnTracker()
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: true) == false)
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: false) == true)
+        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: []) == nil)
+        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: false, modifiers: []) == Keystroke(keyCode: 0x3F, modifiers: []))
 
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: true) == false)
+        #expect(fn.flagsChanged(keyCode: 0x3B, fnFlag: false, modifiers: .control) == nil)
+        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: .control) == nil)
+        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: false, modifiers: .control) == Keystroke(keyCode: 0x3F, modifiers: .control))
+
+        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: []) == nil)
+        #expect(fn.flagsChanged(keyCode: 0x3B, fnFlag: true, modifiers: .control) == nil)
+        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: false, modifiers: .control) == Keystroke(keyCode: 0x3F, modifiers: .control))
+    }
+
+    @Test func fnUsedWithAKeyIsNotAlsoRecordedAlone() {
+        var fn = FnTracker()
+        _ = fn.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: [])
         #expect(fn.keyDown(0x00) == true)
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: false) == false)
-
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: true) == false)
-        #expect(fn.flagsChanged(keyCode: 0x3B, fnFlag: true) == false)
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: false) == false)
+        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: false, modifiers: []) == nil)
     }
 
     @Test func recorderIgnoresTheFnFlagOnArrowsAndTranslatedKeys() {
         var fn = FnTracker()
         #expect(fn.keyDown(0x7E) == false)
-        _ = fn.flagsChanged(keyCode: 0x3F, fnFlag: true)
+        _ = fn.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: [])
         #expect(fn.keyDown(0x73) == false)
         #expect(fn.keyDown(0x60) == false)
+    }
+
+    @MainActor
+    @Test func aHeldKeyIsReleasedWithoutBuildingAnotherEvent() throws {
+        var builds = 0, posted: [CGEventType] = []
+        let held = HeldKeys(events: { builds += 1; return builds == 1 ? ActionRunner.keyboardEvents(for: $0) : nil },
+                            post: { posted.append($0.type) })
+        let key = try Keystroke(parse: "cmd+d")
+        held.press(key, for: "mic")
+        held.release("mic")
+        held.release("mic")
+        #expect(posted == [.keyDown, .keyUp])
+        held.press(key, for: "mic")
+        held.release("mic")
+        #expect(posted == [.keyDown, .keyUp])
     }
 
     @MainActor

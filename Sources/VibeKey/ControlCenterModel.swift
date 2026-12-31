@@ -70,10 +70,12 @@ final class ControlCenterModel {
     private var fn = FnTracker()
     private var backedUp = false
     private var workspaceObservers: [NSObjectProtocol] = []
+    private let configURL: URL
     private let onConfigChanged: () -> Void
 
-    init(dji: DJIMicController = DJIMicController(), onConfigChanged: @escaping () -> Void) {
+    init(dji: DJIMicController = DJIMicController(), config: URL = VibeKey.configURL, onConfigChanged: @escaping () -> Void) {
         self.dji = dji
+        configURL = config
         self.onConfigChanged = onConfigChanged
         refreshUlanziRunning()
         let center = NSWorkspace.shared.notificationCenter
@@ -222,16 +224,20 @@ final class ControlCenterModel {
     }
 
     /// Returns true when the key event was consumed by the recorder.
-    private func recorded(isFlags: Bool, keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+    func recorded(isFlags: Bool, keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
         var modifiers = Self.modifiers(flags)
         if isFlags {
-            let fnAlone = fn.flagsChanged(keyCode: keyCode, fnFlag: flags.contains(.function))
+            let chord = fn.flagsChanged(keyCode: keyCode, fnFlag: flags.contains(.function), modifiers: modifiers)
             if acceptsFn, fn.isDown { modifiers.insert(.function) }
             liveModifiers = modifiers
-            if acceptsFn, fnAlone { finishRecording("fn") }
+            if let chord, let text = Keystroke.describe(keyCode: chord.keyCode, modifiers: chord.modifiers) {
+                if acceptsFn { finishRecording(text) } else { refuseFn() }
+            }
             return true
         }
-        if fn.keyDown(keyCode), acceptsFn { modifiers.insert(.function) }
+        if fn.keyDown(keyCode) {
+            if acceptsFn { modifiers.insert(.function) } else if refuseFn() { return true }
+        }
         // Esc alone cancels; bind Escape from the presets menu.
         if keyCode == 53, modifiers.isEmpty {
             stopRecording()
@@ -248,6 +254,15 @@ final class ControlCenterModel {
         case .keystroke, .holdKeystroke: true
         default: false
         }
+    }
+
+    /// Ends a device recording that used Fn and says why, keeping the previous key. False for other targets.
+    @discardableResult
+    private func refuseFn() -> Bool {
+        guard case let .binding(control) = recording else { return false }
+        writeStates[control] = .failed("The VibeKey can't store Fn. Record it under VibeKey does instead.")
+        stopRecording()
+        return true
     }
 
     private func finishRecording(_ text: String) {

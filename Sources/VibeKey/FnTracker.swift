@@ -1,28 +1,31 @@
 import VibeKeyCore
 
-/// Tells a held Fn key from the Fn flag macOS adds to arrows and F-keys, and spots Fn pressed on its own.
+/// Tells a held Fn key from the Fn flag macOS adds to arrows and F-keys, and spots Fn pressed without another key.
 struct FnTracker {
     private(set) var isDown = false
-    private var usedWithOtherKey = false
+    private var usedWithKey = false
+    private var chord = ModifierSet()
 
-    /// Feed every flag change. True when Fn was pressed and released with nothing else.
-    mutating func flagsChanged(keyCode: UInt16, fnFlag: Bool) -> Bool {
+    /// Feed every flag change with the other modifiers now held.
+    /// Returns the chord once Fn is released and no ordinary key was pressed: Fn alone, or Ctrl+Fn in either order.
+    mutating func flagsChanged(keyCode: UInt16, fnFlag: Bool, modifiers: ModifierSet) -> Keystroke? {
         guard keyCode == Keystroke.fnKeyCode else {
-            usedWithOtherKey = true
-            return false
+            if isDown { chord.formUnion(modifiers) }
+            return nil
         }
         if fnFlag {
             isDown = true
-            usedWithOtherKey = false
-            return false
+            usedWithKey = false
+            chord = modifiers
+            return nil
         }
         defer { isDown = false }
-        return isDown && !usedWithOtherKey
+        return isDown && !usedWithKey ? Keystroke(keyCode: Keystroke.fnKeyCode, modifiers: chord) : nil
     }
 
     /// Whether this key press is an Fn chord. Fn+arrow already arrives as Home or End, and Fn+F5 as F5.
     mutating func keyDown(_ keyCode: UInt16) -> Bool {
-        usedWithOtherKey = true
+        usedWithKey = true
         guard isDown, let name = Keystroke.describe(keyCode: keyCode, modifiers: []) else { return false }
         let translated: Set<String> = ["home", "end", "pageup", "pagedown", "forwarddelete"]
         let isFunctionKey = name.hasPrefix("f") && Int(name.dropFirst()) != nil

@@ -15,7 +15,9 @@ public struct Firing: Equatable, Sendable {
 
 /// Raw report bytes in, actions out. Pure: the caller supplies time and runs the actions.
 public struct Engine: Sendable {
-    private let controls: [Control]
+    private var config: Config
+    private var controls: [Control] { config.controls }
+    public private(set) var paused = false
     private var recognizers: [String: GestureRecognizer]
     private var decoder = ReportDecoder()
     /// Hold-to-talk keys currently down, by control name.
@@ -27,8 +29,12 @@ public struct Engine: Sendable {
     public private(set) var unmappedPresses = 0
 
     public init(config: Config) {
-        controls = config.controls
-        recognizers = Dictionary(uniqueKeysWithValues: config.controls.map {
+        self.config = config
+        recognizers = Self.recognizers(for: config)
+    }
+
+    private static func recognizers(for config: Config) -> [String: GestureRecognizer] {
+        Dictionary(uniqueKeysWithValues: config.controls.map {
             ($0.name, GestureRecognizer(enabled: Set($0.actions.keys), timing: config.timing))
         })
     }
@@ -38,8 +44,10 @@ public struct Engine: Sendable {
 
     public mutating func handle(report bytes: [UInt8], at time: Double) -> [Firing] {
         guard let report = KeyboardReport(bytes: bytes) else { return [] }
+        let events = decoder.decode(report)
+        guard !paused else { return [] }
         var firings: [Firing] = []
-        for event in decoder.decode(report) {
+        for event in events {
             guard let control = controls.first(where: {
                 $0.usage == event.usage && $0.modifiers == event.modifiers
             }) else {
@@ -63,16 +71,32 @@ public struct Engine: Sendable {
         return firings
     }
 
-    /// Forgets every press in progress and returns the releases for held keys.
-    /// Call it when reports stop arriving (unplug, pause, sleep, reload), or a key stays down system-wide.
-    public mutating func reset() -> [Firing] {
+    /// Cancels gestures in progress and returns the releases for held keys.
+    /// Physical keys stay tracked, so a press that began earlier never counts as a new one.
+    public mutating func cancel() -> [Firing] {
         let releases = held.values.map(\.released).sorted { $0.control < $1.control }
         held.removeAll()
-        decoder = ReportDecoder()
-        for (name, recognizer) in recognizers {
-            recognizers[name] = GestureRecognizer(enabled: recognizer.enabled, timing: recognizer.timing)
-        }
+        recognizers = Self.recognizers(for: config)
         return releases
+    }
+
+    /// While paused, presses are tracked but run nothing.
+    public mutating func setPaused(_ paused: Bool) -> [Firing] {
+        self.paused = paused
+        return cancel()
+    }
+
+    public mutating func reload(_ config: Config) -> [Firing] {
+        let releases = cancel()
+        self.config = config
+        recognizers = Self.recognizers(for: config)
+        return releases
+    }
+
+    /// The device is gone and its keys with it; the next report starts from nothing pressed.
+    public mutating func disconnect() -> [Firing] {
+        decoder = ReportDecoder()
+        return cancel()
     }
 
     public mutating func tick(at time: Double) -> [Firing] {

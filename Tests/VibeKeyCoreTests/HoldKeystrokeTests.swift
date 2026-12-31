@@ -17,23 +17,23 @@ struct HoldKeystrokeTests {
         #expect(engine.deadline == nil)
         #expect(engine.handle(report: Captured.idle, at: 5)
             == [Firing(control: "approve", gesture: .tap, action: action, phase: .up)])
-        #expect(engine.reset() == [])
+        #expect(engine.cancel() == [])
     }
 
-    @Test func resetReleasesAHeldKeyOnceAndAcceptsTheNextPress() throws {
+    @Test func cancelReleasesAHeldKeyOnceAndAcceptsTheNextPress() throws {
         var engine = Engine(config: try Config(json: Self.talk))
         _ = engine.handle(report: Captured.check, at: 0)
-        #expect(engine.reset().map(\.phase) == [.up])
-        #expect(engine.reset() == [])
+        #expect(engine.cancel().map(\.phase) == [.up])
+        #expect(engine.cancel() == [])
         #expect(engine.handle(report: Captured.idle, at: 1) == [])
         #expect(engine.handle(report: Captured.check, at: 2).map(\.phase) == [.down])
     }
 
-    @Test func resetDropsAPendingGesture() throws {
+    @Test func cancelDropsAPendingGesture() throws {
         var engine = Engine(config: try Config(json: Self.config(#"{"tap": {"shell": "a"}, "hold": {"shell": "b"}}"#)))
         _ = engine.handle(report: Captured.check, at: 0)
         #expect(engine.deadline != nil)
-        #expect(engine.reset() == [])
+        #expect(engine.cancel() == [])
         #expect(engine.deadline == nil)
     }
 
@@ -73,5 +73,54 @@ struct HoldKeystrokeTests {
     @Test func fnIsRejectedWhereThePadWouldHaveToSendIt() {
         #expect(throws: ConfigError.unknownKey("fn")) { try DeviceBinding(parse: "fn") }
         #expect(throws: ConfigError.unknownModifier("fn")) { try ModifierSet(names: ["fn"]) }
+    }
+
+    /// Mic chord held as Fn, plus a control matching what is left of the chord once Ctrl is let go.
+    static let chordConfig = Data(#"""
+    {"schema_version": 1, "controls": [
+      {"name": "mic", "usage": "0x2c", "modifiers": ["ctrl", "option"], "actions": {"tap": {"holdKeystroke": "fn"}}},
+      {"name": "other", "usage": "0x2c", "modifiers": ["option"], "actions": {"tap": {"agent": "approve"}}}
+    ]}
+    """#.utf8)
+
+    enum Interruption: CaseIterable { case pause, reload, sleep }
+
+    @Test(arguments: Interruption.allCases)
+    func interruptedChordNeverFiresAgain(_ interruption: Interruption) throws {
+        let config = try Config(json: Self.chordConfig)
+        var engine = Engine(config: config)
+        let started = Captured.mic.prefix(3).flatMap { engine.handle(report: $0, at: 0) }
+        #expect(started.map(\.phase) == [.down])
+        let releases = switch interruption {
+        case .pause: engine.setPaused(true) + engine.setPaused(false)
+        case .reload: engine.reload(config)
+        case .sleep: engine.cancel()
+        }
+        #expect(releases.map(\.phase) == [.up])
+        #expect(Captured.mic.dropFirst(3).flatMap { engine.handle(report: $0, at: 1) } == [])
+        let next = Captured.mic.flatMap { engine.handle(report: $0, at: 2) }
+        #expect(next.map(\.phase) == [.down, .up])
+        #expect(next.allSatisfy { $0.control == "mic" })
+    }
+
+    @Test func pressBegunWhilePausedDoesNothingAfterResume() throws {
+        var engine = Engine(config: try Config(json: Self.chordConfig))
+        _ = engine.setPaused(true)
+        #expect(Captured.mic.prefix(3).flatMap { engine.handle(report: $0, at: 0) } == [])
+        _ = engine.setPaused(false)
+        #expect(Captured.mic.dropFirst(3).flatMap { engine.handle(report: $0, at: 1) } == [])
+    }
+
+    @Test func unplugStartsFresh() throws {
+        var engine = Engine(config: try Config(json: Self.talk))
+        _ = engine.handle(report: Captured.check, at: 0)
+        #expect(engine.disconnect().map(\.phase) == [.up])
+        #expect(engine.handle(report: Captured.check, at: 1).map(\.phase) == [.down])
+    }
+
+    @Test func djiShortcutsStillRefuseFn() {
+        for text in ["fn", "ctrl+fn", "fn+cmd+a", "fn+f5"] { #expect(DJIMicProfile.shortcut(text) == nil) }
+        #expect(DJIMicProfile.shortcut("shift+f20") == "shift+f20")
+        #expect(DJIMicProfile.shortcut("ctrl+option+space") == "ctrl+option+space")
     }
 }

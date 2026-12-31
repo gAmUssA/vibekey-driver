@@ -34,7 +34,7 @@ First launch:
 
 | Item | What it does |
 |---|---|
-| Status line | Connection and battery. The level appears after the first key press if the VibeKey was asleep, and refreshes at most every five minutes while you use it. |
+| Status line | Connection and battery. If the VibeKey was asleep, the level appears after a key press or two. VibeKey asks again when you press a key and the last reading is over five minutes old. |
 | **Mac Microphone** | Sets the Mac's default input. The VibeKey's own microphone is listed as **VibeKey (AU05)**. |
 | **Pause Key Actions** | VibeKey stops acting on presses until you turn it off or relaunch. Keys stored on the device, such as the mic's dictation chord, still type. DJI shortcuts have their own stop. |
 | **Launch at Login** | A dash means macOS wants your approval: System Settings → General → Login Items. Keep the app where it is, because macOS opens that copy. |
