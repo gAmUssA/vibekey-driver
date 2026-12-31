@@ -49,11 +49,72 @@ struct DJIMic2StreamTests {
             [0x55, 0x16, 5, 0x36, 0x19, 0, 0, 1, 0x77, 0x1E, 0x2A, 9, 0, 3, 12, 0, 0xC0, 27, 31, 2, 5, 4]
         ]
         var stream = DJIMic2Stream()
-        for report in reports {
+        var sideband = Mic2Sideband()
+        for (index, report) in reports.enumerated() {
             #expect(!DJIMic2Stream.validFrame(report))
             #expect(stream.receive(Data(report), at: 0).isEmpty)
+            let time = Double(index) / 4
+            #expect(feed(report, into: &sideband, start: UInt8(index * 22), at: time).isEmpty)
+            #expect(sideband.lastReport == time)
         }
         #expect(stream.lastReport == nil)
+    }
+
+    // One physical Link tap on a Pocket 3 combo transmitter. No voice bytes or identifiers.
+    private let released: [UInt8] = [
+        0x55, 0x16, 0x05, 0x28, 0x19, 0x00, 0x00, 0x01, 0x77, 0x20, 0x0A,
+        0x09, 0x00, 0x04, 0x0C, 0x00, 0xB4, 0x0C, 0x0D, 0x01, 0x02, 0x04
+    ]
+    private let pressed: [UInt8] = [
+        0x55, 0x16, 0x05, 0x37, 0x19, 0x00, 0x00, 0x01, 0x77, 0xEE, 0x0A,
+        0x09, 0x01, 0x04, 0x0C, 0x00, 0xB4, 0x0C, 0x0D, 0x01, 0x02, 0x04
+    ]
+
+    private func feed(_ bytes: [UInt8], into sideband: inout Mic2Sideband,
+                      start: UInt8 = 0, at time: TimeInterval) -> [DJITap] {
+        bytes.enumerated().compactMap { index, value in
+            sideband.receive(value, sequence: start &+ UInt8(index), began: time, at: time)
+        }
+    }
+
+    @Test func capturedStatusPulsesOnceAcrossSequenceWrap() {
+        var status = Mic2Sideband()
+        #expect(feed(released, into: &status, start: 230, at: 1).isEmpty)
+        #expect(feed(pressed, into: &status, start: 252, at: 1.25) == [DJITap(began: 1.25, ended: 1.25)])
+        #expect(feed(pressed, into: &status, start: 18, at: 1.5).isEmpty)
+        #expect(feed(released, into: &status, start: 40, at: 1.75).isEmpty)
+        #expect(feed(pressed, into: &status, start: 62, at: 2).count == 1)
+        #expect(status.lastReport == 2)
+    }
+
+    @Test func initialHeldButtonAndMissingBlocksNeedANewBaseline() {
+        var status = Mic2Sideband()
+        #expect(feed(pressed, into: &status, at: 0).isEmpty)
+        #expect(feed(released, into: &status, start: 22, at: 0.25).isEmpty)
+        #expect(feed(pressed, into: &status, start: 45, at: 0.5).isEmpty)
+        #expect(feed(released, into: &status, start: 67, at: 1).isEmpty)
+        #expect(feed(pressed, into: &status, start: 89, at: 5).isEmpty)
+    }
+
+    @Test func invalidStatusCannotActOrSupplyABaseline() {
+        for index in released.indices where index != 3 {
+            var status = Mic2Sideband()
+            var damaged = released
+            damaged[index] ^= 1
+            #expect(feed(damaged, into: &status, at: 1).isEmpty)
+            #expect(status.lastReport == nil)
+            #expect(feed(pressed, into: &status, start: 22, at: 1.25).isEmpty)
+        }
+    }
+
+    @Test func splitStatusPreservesStartTimeAndRejectsStaleFragments() {
+        for end in [1.35, 2] {
+            var status = Mic2Sideband()
+            #expect(feed(released, into: &status, at: 1).isEmpty)
+            #expect(feed(Array(pressed.prefix(10)), into: &status, start: 22, at: 1.25).isEmpty)
+            let taps = feed(Array(pressed.dropFirst(10)), into: &status, start: 32, at: end)
+            #expect(taps == (end == 2 ? [] : [DJITap(began: 1.25, ended: end)]))
+        }
     }
 
     @Test func linkRequiresBaselineAndForwardSequenceIncludingWrap() {

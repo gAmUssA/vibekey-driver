@@ -12,7 +12,7 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
     private var channel: IOBluetoothRFCOMMChannel?
     private var sink: Mic2ChannelSink?
     private var timeout: Timer?
-    private var lastReport: TimeInterval?
+    private var connection: DJIMic2Connection?
 
     func start(_ receive: @escaping (DJIMicEvent) -> Void) {
         guard Bundle.main.object(forInfoDictionaryKey: "NSBluetoothAlwaysUsageDescription") != nil else {
@@ -34,7 +34,7 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
         _ = channel?.close()
         channel = nil
         sink = nil
-        lastReport = nil
+        connection = nil
     }
 
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -70,23 +70,17 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
         }
         let sink = Mic2ChannelSink { [weak self] event in self?.handle(event) }
         self.sink = sink
+        connection = DJIMic2Connection(started: ProcessInfo.processInfo.systemUptime)
+        receive?(.progress("Opening the Mic 2 button channel…"))
         var pending: IOBluetoothRFCOMMChannel?
         let result = device.openRFCOMMChannelAsync(&pending, withChannelID: port, delegate: sink)
         channel = pending
         guard result == kIOReturnSuccess, pending != nil else {
-            receive?(.failed("Cannot open Mic 2. Close other mic utilities and reconnect."))
+            receive?(.failed(Self.openFailure))
             return
         }
-        let started = ProcessInfo.processInfo.systemUptime
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let now = ProcessInfo.processInfo.systemUptime
-                let deadline = self.lastReport.map { $0 + DJIMic2Stream.reportTimeout } ?? (started + 8)
-                if now > deadline {
-                    self.receive?(.failed("No Mic 2 button reports. Try another audio input and test again."))
-                }
-            }
+            MainActor.assumeIsolated { self?.checkConnection() }
         }
         timeout = timer
         RunLoop.main.add(timer, forMode: .common)
@@ -102,35 +96,64 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
         return DJIMic2Stream.channel(standardPorts: ports)
     }
 
-    private func handle(_ event: Mic2ChannelSink.Event) {
-        guard let channel else { return }
-        switch event {
-        case .closed:
-            receive?(.failed("Mic 2 disconnected. Reconnect and test again."))
-        case let .report(time, taps):
-            guard channel.isOpen() else {
-                receive?(.failed("Mic 2 disconnected. Reconnect and test again."))
-                return
-            }
-            if let lastReport, time > lastReport + DJIMic2Stream.reportTimeout {
-                receive?(.failed("Mic 2 reports stopped. Test again before sending shortcuts."))
-                return
-            }
-            if lastReport == nil { receive?(.ready) }
-            lastReport = time
-            for tap in taps { receive?(.tap(tap)) }
+    private static let openFailure = "Mic 2 button channel didn’t open. Disconnect and reconnect in Bluetooth settings."
+    private static let disconnected = "Mic 2 disconnected. Reconnect and test again."
+
+    private func checkConnection() {
+        guard let connection, let channel else { return }
+        if channel.getDevice()?.isConnected() != true || (connection.phase != .opening && !channel.isOpen()) {
+            receiveDisconnected()
+        } else if connection.expired(at: ProcessInfo.processInfo.systemUptime) {
+            timedOut(connection.phase)
         }
+    }
+
+    private func timedOut(_ phase: DJIMic2Connection.Phase) {
+        let message = switch phase {
+        case .opening: Self.openFailure
+        case .waitingForData: "Mic 2 opened but sent no data. Close other mic apps and reconnect in Bluetooth settings."
+        case .waitingForReports: "No Link status. Choose a different sound input and output, then test again."
+        case .ready: "Mic 2 reports stopped. Check your audio input and output, then test again."
+        }
+        receive?(.failed(message))
+    }
+
+    private func handle(_ event: Mic2ChannelSink.Event) {
+        guard let channel, let phase = connection?.phase else { return }
+        switch event {
+        case let .opened(time):
+            guard phase == .opening else { return }
+            connection?.opened(at: time)
+            receive?(.progress("Connected. Waiting for Mic 2 data…"))
+        case let .receiving(time):
+            guard phase != .ready else { return }
+            connection?.receivedData(at: time)
+            receive?(.progress("Receiving Mic 2 data. Waiting for Link status…"))
+        case .closed:
+            receive?(.failed(phase == .opening ? Self.openFailure : Self.disconnected))
+        case let .report(time, taps):
+            guard channel.isOpen() else { return receiveDisconnected() }
+            guard connection?.report(at: time) == true else { return timedOut(phase) }
+            if phase != .ready { receive?(.ready) }
+            taps.forEach { receive?(.tap($0)) }
+        }
+    }
+
+    private func receiveDisconnected() {
+        receive?(.failed(Self.disconnected))
     }
 }
 
-/// Parse in the RFCOMM callback. Only timestamps and button edges cross to the UI queue.
+/// Only connection milestones, timestamps and button edges cross to the UI queue.
 private final class Mic2ChannelSink: NSObject, IOBluetoothRFCOMMChannelDelegate {
     enum Event: Sendable {
+        case opened(TimeInterval)
+        case receiving(TimeInterval)
         case report(TimeInterval, [DJITap])
         case closed
     }
 
-    private let stream = OSAllocatedUnfairLock(initialState: DJIMic2Stream())
+    private let stream = OSAllocatedUnfairLock(initialState: (decoder: DJIMic2Stream(), first: true))
     private let deliver: @MainActor @Sendable (Event) -> Void
 
     init(deliver: @escaping @MainActor @Sendable (Event) -> Void) {
@@ -138,7 +161,9 @@ private final class Mic2ChannelSink: NSObject, IOBluetoothRFCOMMChannelDelegate 
     }
 
     func rfcommChannelOpenComplete(_ channel: IOBluetoothRFCOMMChannel!, status: IOReturn) {
-        if status != kIOReturnSuccess { DispatchQueue.main.async { [deliver] in deliver(.closed) } }
+        let event: Event = status == kIOReturnSuccess && channel?.isOpen() == true
+            ? .opened(ProcessInfo.processInfo.systemUptime) : .closed
+        DispatchQueue.main.async { [deliver] in deliver(event) }
     }
 
     func rfcommChannelClosed(_ channel: IOBluetoothRFCOMMChannel!) {
@@ -152,10 +177,14 @@ private final class Mic2ChannelSink: NSObject, IOBluetoothRFCOMMChannelDelegate 
         }
         let time = ProcessInfo.processInfo.systemUptime
         let data = Data(bytes: pointer, count: length)
-        stream.withLock { [deliver] decoder in
-            let previous = decoder.lastReport
-            let taps = decoder.receive(data, at: time)
-            guard let latest = decoder.lastReport, latest != previous else { return }
+        stream.withLock { [deliver] stream in
+            if stream.first {
+                stream.first = false
+                DispatchQueue.main.async { deliver(.receiving(time)) }
+            }
+            let previous = stream.decoder.lastReport
+            let taps = stream.decoder.receive(data, at: time)
+            guard let latest = stream.decoder.lastReport, latest != previous else { return }
             DispatchQueue.main.async { deliver(.report(latest, taps)) }
         }
     }

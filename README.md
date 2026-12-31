@@ -48,7 +48,9 @@ Only the source and shortcut are remembered. Starting a new connection, changing
 
 **Mic 2 pairing** — Disconnect the transmitter from the camera or receiver. If the status light is green, hold Record for three seconds to switch to Bluetooth. Hold Link for two seconds until the light flashes blue quickly. Connect **DJI-MIC2-XXXXXX** in System Settings → Bluetooth. See [DJI’s pairing diagram, page 22](https://dl.djicdn.com/downloads/DJI_Mic_2/20240426/UM/DJI_Mic_2_User_Manual_V1.2_EN.pdf#page=22).
 
-**Audio and privacy** — USB button access is exclusive while listening to prevent system volume changes. You can select the USB receiver as your dictation input. Mic 2 Bluetooth reports may pause when macOS uses the same transmitter for headset audio. If taps stop, try a different input and output, reconnect and test again. VibeKey skips Bluetooth audio blocks without decoding, saving or forwarding them. It never changes audio settings or sends DJI control commands.
+**If Mic 2 says Connected but the channel won’t open** — In System Settings → Bluetooth, disconnect the transmitter and connect it again. Wait for it to appear under Sound. macOS can switch input and output to the Mic 2 after connecting or stopping a test. Set both to other devices, let the connection settle for a few seconds, then start a fresh test. Using Mic 2 for headset audio can interrupt its button reports.
+
+**Audio and privacy** — USB button access is exclusive while listening to prevent system volume changes. You can select the USB receiver as your dictation input. VibeKey skips the Bluetooth voice payload without decoding, saving or forwarding it. It never changes audio settings or sends DJI control commands.
 
 These integrations use [community protocol observations](PROTOCOL.md#dji-mic-button-inputs). Firmware support varies. A successful physical test on your setup is the compatibility check.
 

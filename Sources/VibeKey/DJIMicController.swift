@@ -4,6 +4,7 @@ import Observation
 import VibeKeyCore
 
 enum DJIMicEvent {
+    case progress(String)
     case ready
     case tap(DJITap)
     case failed(String)
@@ -114,6 +115,10 @@ final class DJIMicController {
     private func handle(_ event: DJIMicEvent) {
         let now = clock()
         switch event {
+        case let .progress(text):
+            session = nil
+            sentCount = 0
+            message = text
         case .ready:
             session = DJIMicSession(connectedAt: now)
             message = nil

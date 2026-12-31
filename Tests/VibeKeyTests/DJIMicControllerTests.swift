@@ -12,6 +12,7 @@ struct DJIMicControllerTests {
 
         func start(_ receive: @escaping (DJIMicEvent) -> Void) { callback = receive }
         func stop() { stopped = true }
+        func progress(_ text: String) { callback?(.progress(text)) }
         func ready() { callback?(.ready) }
         func disconnect() { callback?(.failed("Disconnected")) }
         func tap(_ time: TimeInterval) { callback?(.tap(DJITap(began: time, ended: time))) }
@@ -104,6 +105,26 @@ struct DJIMicControllerTests {
         #expect(!rig.mic.enabled)
         #expect(rig.mic.testCount == 0)
         next.tap(rig.now)
+        #expect(rig.mic.testCount == 1)
+        #expect(rig.posted.isEmpty)
+    }
+
+    @Test func connectionProgressNeverCountsAsAButtonTest() throws {
+        let rig = try Rig()
+        rig.practice()
+        rig.mic.enable()
+        rig.input.progress("Waiting for Mic 2 reports…")
+        rig.now = 3
+        rig.input.tap(rig.now)
+        rig.mic.enable()
+        #expect(rig.mic.listening)
+        #expect(!rig.mic.enabled)
+        #expect(rig.mic.testCount == 0)
+        #expect(rig.mic.message == "Waiting for Mic 2 reports…")
+        rig.input.ready()
+        #expect(rig.mic.message == nil)
+        rig.now = 4
+        rig.input.tap(rig.now)
         #expect(rig.mic.testCount == 1)
         #expect(rig.posted.isEmpty)
     }
