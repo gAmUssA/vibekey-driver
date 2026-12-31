@@ -39,7 +39,10 @@ final class ControlCenterModel {
     /// Bumped on every dial detent so the ring can flash; sign gives the direction.
     var dialPulse = 0
     var dialDirection = 1
-    var connected = false
+    var connected = false {
+        // Keys held at unplug never report their release.
+        didSet { if !connected { pressed.removeAll() } }
+    }
     /// Last reading from the pad; nil until it answers.
     var battery: BatteryStatus?
     var ulanziRunning = false

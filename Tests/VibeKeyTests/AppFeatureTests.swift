@@ -86,6 +86,15 @@ struct AppFeatureTests {
     }
 
     @MainActor
+    @Test func unplugClearsKeysDrawnAsPressed() {
+        let model = Recorder().model
+        model.connected = true
+        model.pressed = [.check]
+        model.connected = false
+        #expect(model.pressed.isEmpty)
+    }
+
+    @MainActor
     @Test func aHeldKeyIsReleasedWithoutBuildingAnotherEvent() throws {
         var builds = 0, posted: [CGEventType] = []
         let held = HeldKeys(events: { builds += 1; return builds == 1 ? ActionRunner.keyboardEvents(for: $0) : nil },
