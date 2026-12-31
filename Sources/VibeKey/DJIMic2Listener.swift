@@ -14,6 +14,8 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
     private var timeout: Timer?
     private var connection: DJIMic2Connection?
 
+    var connectionID: String? { channel?.getDevice()?.addressString }
+
     func start(_ receive: @escaping (DJIMicEvent) -> Void) {
         guard Bundle.main.object(forInfoDictionaryKey: "NSBluetoothAlwaysUsageDescription") != nil else {
             receive(.failed("Open VibeKey.app to use Bluetooth."))
@@ -55,9 +57,13 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
         }
     }
 
-    private func connect() {
+    static func connectedDevices() -> [IOBluetoothDevice] {
         let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
-        let devices = paired.filter { DJIMic2Stream.matches(name: $0.name ?? "") && $0.isConnected() }
+        return paired.filter { DJIMic2Stream.matches(name: $0.name ?? "") && $0.isConnected() }
+    }
+
+    private func connect() {
+        let devices = Self.connectedDevices()
         guard devices.count == 1, let device = devices.first else {
             receive?(.failed(devices.isEmpty
                 ? "Connect the Mic 2 transmitter in Bluetooth settings, then try again."

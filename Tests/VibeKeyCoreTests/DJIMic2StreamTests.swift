@@ -92,7 +92,7 @@ struct DJIMic2StreamTests {
         var sequence: UInt8 = 0
         var session = DJIMicSession(connectedAt: 0, multipleTaps: true)
         var burst = DJITapSequence()
-        var actions: [DJITapGesture] = []
+        var actions: [DJIAction] = []
         for (index, report) in [released, pressed, released, pressed, released, pressed, released].enumerated() {
             let time = 1 + Double(index) / 4
             for tap in feed(report, into: &status, start: sequence, at: time) {

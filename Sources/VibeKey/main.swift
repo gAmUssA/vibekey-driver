@@ -58,6 +58,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSWorkspace.shared.notificationCenter.addObserver(
                 self, selector: #selector(stopDJIMic), name: name, object: nil)
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(activeAppChanged),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
         listener.onReport = { [weak self] bytes in
             MainActor.assumeIsolated { self?.handle(bytes) }
         }
@@ -77,6 +80,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated { self?.pollAgents() }
         }
         pollAgents()
+    }
+
+    @objc private func activeAppChanged(_ sender: Notification) {
+        controlCenter.model.dji.focusChanged()
     }
 
     private func buildMenu() {

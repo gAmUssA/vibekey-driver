@@ -11,6 +11,15 @@ final class DJIUSBListener: DJIMicInput {
     private var button = DJIReceiverButton()
     private var receive: ((DJIMicEvent) -> Void)?
 
+    // Only reuse a test for this exact attachment. A replacement may have the same product ID.
+    var connectionID: String? {
+        guard let device else { return nil }
+        var entry: UInt64 = 0
+        guard IORegistryEntryGetRegistryEntryID(IOHIDDeviceGetService(device), &entry) == KERN_SUCCESS,
+              entry != 0 else { return nil }
+        return String(entry)
+    }
+
     init(source: DJIMicSource) {
         self.source = source
     }
@@ -20,7 +29,7 @@ final class DJIUSBListener: DJIMicInput {
             receive(.failed("Allow VibeKey in Privacy & Security → Input Monitoring, then relaunch."))
             return
         }
-        let candidates = receivers()
+        let candidates = Self.receivers(for: source)
         guard candidates.count == 1, let device = candidates.first else {
             receive(.failed(candidates.isEmpty
                 ? "Connect the selected USB receiver and start the test again."
@@ -76,7 +85,7 @@ final class DJIUSBListener: DJIMicInput {
         self.device = nil
     }
 
-    private func receivers() -> Set<IOHIDDevice> {
+    static func receivers(for source: DJIMicSource) -> Set<IOHIDDevice> {
         guard !source.productIDs.isEmpty else { return [] }
         // Enumerate without opening any collection. Only the checked device above is ever seized.
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOHIDManagerOptions.independentDevices.rawValue)

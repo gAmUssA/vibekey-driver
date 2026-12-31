@@ -1,6 +1,6 @@
 # 3. Use DJI Link taps for a dictation shortcut
 
-Status: accepted
+Status: accepted, amended 2026-12-31 for profiles, preview and timed selection
 
 Date: 2026-12-30
 
@@ -18,14 +18,22 @@ We considered three alternatives.
 
 Listen to one explicitly selected DJI source. Open only a matching USB Consumer Control collection exclusively so the same button cannot change system volume. For Bluetooth, use a paired Mic 2 and the serial service it advertises. Read status reports and skip audio. Leave [ADR 0001](0001-listen-only-hid.md) unchanged for the Ulanzi pad.
 
-Require a tested shortcut and explicit enable on each connection. Deliver one keystroke per recognized gesture through the same sender as existing keystroke actions. Keep DJI events out of the Ulanzi gesture engine, shell commands, agent actions and device writer.
+Deliver one keystroke per recognized gesture through the same sender as existing keystroke actions. Keep DJI events out of the Ulanzi gesture engine, shell commands, agent actions and device writer.
 
-The mic reports a Link pulse. VibeKey counts single, double and triple taps on the Mac. A profile with only a single-tap shortcut sends it immediately. Other profiles wait for a complete gesture. Pending taps expire on stop, disconnect, sleep or a profile change. The illustrations are the original rest and pressed views from [dji-vibe-mic](https://github.com/Misakago/dji-vibe-mic/tree/4537889d22152d6c483829a0cc1f33cc8594733f/Resources/Practice), distributed with [its license](../../THIRD_PARTY_NOTICES.txt).
+Device reports connection state separately from button readiness. Shortcuts owns per-model profiles. Practice accepts both an on-screen click and the real Link button. Separate recognizers share the timing logic so a preview cannot confirm a hardware gesture, authorize a mic or send a key. Opening either editing or practice while live pauses delivery and clears pending gestures.
+
+The [reference app](https://github.com/Misakago/dji-vibe-mic/blob/18095998fc8a6bfbc1dd1662743eb6bb3efbe176/README.en.md) inspired the three tabs and two-press selector. Use the original [rest and pressed illustrations](https://github.com/Misakago/dji-vibe-mic/tree/4537889d22152d6c483829a0cc1f33cc8594733f/Resources/Practice) with [their license](../../THIRD_PARTY_NOTICES.txt). Leave audio and transcription to the user’s dictation app.
+
+- **Dictation Only** sends the toggle immediately. **Multi-Tap** groups single, double and triple Link pulses only when extra shortcuts are assigned.
+- **Timed Selector** runs one monotonic schedule for the visible highlight and the second-press decision. A nonactivating panel leaves focus with the current app. Confirm only when the observed press and its delivery land within the same visible beat. Cancel on expiry, focus change, interruption or a hidden panel. Only the timed Send action permits an unmodified Return.
+- After timed Dictate, the next press toggles immediately. The app tracks only its own keystroke. A reset in Device clears the expectation if the user stopped dictation elsewhere.
 
 ## Consequences
 
-macOS manages the app’s [UserDefaults](https://developer.apple.com/documentation/foundation/userdefaults). The selected source remains in `djiSource`, with Mic Mini USB as the fallback. Listening and shortcut authorization last for one connection. No launch automatically enables DJI. Ulanzi presets and `config.json` are independent.
+Every connection starts with delivery disabled. Require a successful physical test and explicit enable. To avoid repeating the test unnecessarily, remember one verified device in memory after enable. Match the Bluetooth device address or the USB service’s registry entry ID. Never log or persist this identity. A new receiver attachment, a different source or profile, changed mappings or timing, or restarting requires another physical test. A color or name change has no effect on the gesture. Explicit enable and Accessibility are still required after reconnecting.
 
-`DJIMicPreferences` owns one property list per source at `djiProfiles.v1.<source>`. Only the editor writes it. The controller reads it at launch and on microphone selection. Each record has `schema_version` 1, a zero-based `selected` index and a nonempty `items` array. Each item has a unique case-insensitive `name` and canonical `single`, `double` and `triple` shortcut strings. The last two can be empty. Missing, invalid or unknown records use the original `djiShortcut` or Control–Option–Space. On the first edit, copy that original shortcut to the other mics before updating `djiShortcut` for older builds.
+The app uses [UserDefaults](https://developer.apple.com/documentation/foundation/userdefaults). The selected source remains in `djiSource`, defaulting to Mic Mini USB. Ulanzi presets and `config.json` remain independent.
+
+`DJIMicPreferences` reads a per-model property list at `djiProfiles.v2.<source>`, falling back to the v1 key when absent. Schema 2 keeps the selected index, names and tap shortcuts. It adds the mode, separate Send and Undo shortcuts and selector order, pace and tint. V1 profiles with extra taps open in Multi-Tap. All others open in Dictation Only. Editing writes v2 and leaves v1 intact. Missing or invalid records fall back to the legacy `djiShortcut` or Control–Option–Space. The first edit preserves the prior global shortcut for unconfigured mics.
 
 Shared USB IDs cannot establish the transmitter model. Bluetooth headset audio can interrupt reports. The [manual checks](../../README.md#dji-hardware-checks) cover these limits and the [protocol notes](../../PROTOCOL.md#dji-mic-button-inputs) distinguish measured data from implementation choices.

@@ -35,76 +35,44 @@ extension DJIMicSource {
 }
 
 struct DJIMicArtwork: View {
-    let model: ControlCenterModel
-    private var mic: DJIMicController { model.dji }
+    let mic: DJIMicController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pressed = false
-    @State private var choosingGesture = false
+    @State private var hovering = false
 
     var body: some View {
-        GeometryReader { proxy in
-            let scale = proxy.size.width / 800
-            let link = mic.source.link
-            ZStack(alignment: .topLeading) {
+        Button(action: mic.previewTap) {
+            GeometryReader { proxy in
+                let scale = proxy.size.width / 800
+                let link = mic.source.link
                 if let image = mic.source.artwork(pressed: pressed && !reduceMotion) {
                     Image(nsImage: image).resizable().scaledToFit()
                         .accessibilityHidden(true)
-                    linkMenu(height: link.height * scale + 9)
-                        .position(x: link.center.x * scale + (mic.source == .miniUSB ? -34 : 34),
-                                  y: link.center.y * scale)
+                    Capsule()
+                        .fill(Color.accentColor.opacity(pressed ? 0.45 : 0.05))
+                        .strokeBorder(Color.accentColor, lineWidth: 2)
+                        .frame(width: 23, height: link.height * scale + 9)
+                        .position(x: link.center.x * scale, y: link.center.y * scale)
+                        .opacity(hovering || pressed ? 1 : 0)
                 } else {
                     Image(systemName: "mic").font(.largeTitle)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-        }
-        .aspectRatio(800.0 / 640, contentMode: .fit)
-        .task(id: mic.tapPulse) {
-            guard mic.tapPulse > 0, mic.listening else { return }
-            pressed = true
-            try? await Task.sleep(for: .milliseconds(180))
-            if !Task.isCancelled { pressed = false }
-        }
-    }
-
-    private func linkMenu(height: CGFloat) -> some View {
-        Button { choosingGesture = true } label: {
-            HStack(spacing: 0) {
-                if mic.source == .miniUSB { tag; connector }
-                Capsule()
-                    .fill(Color.accentColor.opacity(pressed ? 0.6 : 0.08))
-                    .strokeBorder(pressed ? Color.white : Color.accentColor, lineWidth: 2)
-                    .frame(width: 25, height: height)
-                if mic.source != .miniUSB { connector; tag }
-            }
+            .aspectRatio(800.0 / 640, contentMode: .fit)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(mic.listening)
-        .accessibilityLabel("Edit Link button shortcuts")
-        .help("Choose a Link gesture to record its shortcut")
-        .popover(isPresented: $choosingGesture) {
-            VStack(alignment: .leading) {
-                Text("Record a shortcut").font(.headline)
-                ForEach(DJITapGesture.allCases, id: \.self) { gesture in
-                    Button(gesture.title) {
-                        choosingGesture = false
-                        model.startRecording(.djiShortcut(gesture))
-                    }
-                }
-            }
-            .padding()
+        .disabled(!mic.canPreview)
+        .onHover { hovering = $0 }
+        .help("Simulate one Link press without sending a shortcut")
+        .accessibilityLabel("Simulate a Link press on DJI \(mic.source.modelName)")
+        .accessibilityHint("Practice sends no shortcuts")
+        .task(id: mic.tapPulse) {
+            guard mic.tapPulse > 0 else { return }
+            pressed = true
+            try? await Task.sleep(for: .milliseconds(170))
+            if !Task.isCancelled { pressed = false }
         }
-    }
-
-    private var tag: some View {
-        Text("Link").font(.callout.weight(.semibold))
-            .frame(width: 50, height: 24)
-            .foregroundStyle(.white)
-            .background(pressed ? Color.green : Color.accentColor, in: Capsule())
-    }
-
-    private var connector: some View {
-        Rectangle().fill(Color.accentColor).frame(width: 18, height: 2)
     }
 }

@@ -1,5 +1,5 @@
+import AppKit
 import ApplicationServices
-import Foundation
 import Observation
 import VibeKeyCore
 
@@ -12,75 +12,112 @@ enum DJIMicEvent {
 
 @MainActor
 protocol DJIMicInput: AnyObject {
+    var connectionID: String? { get }
     func start(_ receive: @escaping (DJIMicEvent) -> Void)
     func stop()
 }
 
-/// Preferences survive a relaunch. Listening and permission to send shortcuts belong to one connection.
+/// Profiles persist. A successful test may be reused for this device until the setup changes or the app quits.
 @Observable @MainActor
 final class DJIMicController {
     static let defaultShortcut = DJIMicProfile.defaultShortcut
     private let preferences: DJIMicPreferences
     private let clock: () -> TimeInterval
     private let trusted: () -> Bool
+    private let foreground: () -> Int32?
     private let post: (Keystroke) -> Bool
     private var input: (any DJIMicInput)?
     private var session: DJIMicSession?
-    private var burst = DJITapSequence()
-    private var tapTimer: Timer?
+    private let hardware: DJIRecognizer
+    private let preview: DJIRecognizer
+    private var target: Int32?
+    private var verifiedDevice: String?
+    private var hasTestedShortcut = false
+    private(set) var showingPreview = false
     private(set) var source: DJIMicSource
     private(set) var profiles: DJIMicProfiles
     private(set) var message: String?
     private(set) var sentCount = 0
-    private(set) var lastGesture: DJITapGesture?
     private(set) var tapPulse = 0
+    @ObservationIgnored var selectorVisible: () -> Bool
+    @ObservationIgnored var showSelector: ((DJIMicProfile, DJISelector.Phase?) -> Void)?
 
     var profile: DJIMicProfile { profiles.current }
     var shortcut: String { profile[.single] }
     var listening: Bool { input != nil }
+    var ready: Bool { session != nil }
     var enabled: Bool { session?.isEnabled == true }
     var testCount: Int { session?.testCount ?? 0 }
-    var pendingTaps: Int { burst.count }
-    var canEnable: Bool { testCount > 0 && !enabled && pendingTaps == 0 && hasTestedShortcut }
-    private var hasTestedShortcut = false
+    var gesture: DJIRecognizer { showingPreview ? preview : hardware }
+    var lastGesture: DJIAction? { gesture.result }
+    var pendingTaps: Int { gesture.pendingTaps }
+    var canPreview: Bool { !enabled && !hardware.pending }
+    var canEnable: Bool {
+        ready && !enabled && !hardware.pending && !preview.pending && (hasTestedShortcut || reusingTest)
+    }
+    private(set) var reusingTest = false
 
     init(defaults: UserDefaults = .standard,
          clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          trusted: @escaping () -> Bool = AXIsProcessTrusted,
+         foreground: @escaping () -> Int32? = {
+             guard let id = NSWorkspace.shared.frontmostApplication?.processIdentifier, id != getpid() else {
+                 return nil
+             }
+             return id
+         },
+         selectorVisible: @escaping () -> Bool = { false },
          post: @escaping (Keystroke) -> Bool = ActionRunner.post) {
         let preferences = DJIMicPreferences(defaults: defaults)
         self.preferences = preferences
         self.clock = clock
         self.trusted = trusted
+        self.foreground = foreground
+        self.selectorVisible = selectorVisible
         self.post = post
         source = preferences.source
         profiles = preferences.profiles(for: preferences.source)
+        hardware = DJIRecognizer(clock: clock)
+        preview = DJIRecognizer(clock: clock)
+        hardware.recognize = { [weak self] in self?.perform($0) }
+        hardware.highlight = { [weak self] phase in
+            guard let self, self.enabled else { return }
+            self.showSelector?(self.profile, phase)
+        }
     }
 
     func select(_ source: DJIMicSource) {
         guard source != self.source else { return }
         stop()
+        verifiedDevice = nil
         self.source = source
         profiles = preferences.profiles(for: source)
         preferences.defaults.set(source.rawValue, forKey: "djiSource")
     }
 
     func editProfiles(_ edit: (inout DJIMicProfiles) -> Void) {
-        stop()
         var changed = profiles
         edit(&changed)
         guard changed != profiles else { return }
+        let keepTesting = ready && !enabled
+        if keepTesting { message = nil }
+        if !keepTesting { stop() }
         do {
             try preferences.save(changed, for: source)
+            let retest = changed.needsNewTest(comparedTo: profiles)
             profiles = changed
+            if retest {
+                verifiedDevice = nil
+                if keepTesting { beginSession(at: clock()) }
+            }
         } catch {
             message = "Couldn’t save the mic profile. Your previous settings are still in use."
         }
     }
 
-    func setShortcut(_ text: String, for gesture: DJITapGesture = .single) {
-        guard (text.isEmpty && gesture != .single) || DJIMicProfile.shortcut(text) != nil else {
-            stop()
+    func setShortcut(_ text: String, for gesture: DJIAction = .single) {
+        guard (text.isEmpty && gesture.optional) || DJIMicProfile.shortcut(text, for: gesture) != nil else {
+            if enabled { stop() }
             message = "Use Control, Option or Command with a key, or use a function key."
             return
         }
@@ -111,15 +148,45 @@ final class DJIMicController {
         previous?.stop()
     }
 
+    func cancelGestures() {
+        hardware.reset()
+        preview.reset()
+        showingPreview = false
+        target = nil
+    }
+
+    func focusChanged() {
+        if enabled && hardware.phase != nil && target != foreground() {
+            hardware.cancel()
+            target = nil
+        }
+    }
+
     private func resetSession() {
-        tapTimer?.invalidate()
-        tapTimer = nil
-        burst = DJITapSequence()
+        cancelGestures()
         hasTestedShortcut = false
-        lastGesture = nil
+        reusingTest = false
         session = nil
         sentCount = 0
         message = nil
+    }
+
+    private func beginSession(at time: TimeInterval) {
+        resetSession()
+        session = DJIMicSession(connectedAt: time, multipleTaps: profile.hasMultipleTaps)
+        if let id = input?.connectionID, !id.isEmpty { reusingTest = id == verifiedDevice }
+    }
+
+    func previewTap() {
+        guard canPreview else { return }
+        showingPreview = true
+        tapPulse &+= 1
+        preview.tap(at: clock(), profile: profile)
+    }
+
+    func pauseForPractice() {
+        cancelGestures()
+        session?.pause(at: clock())
     }
 
     func enable() {
@@ -128,12 +195,13 @@ final class DJIMicController {
             message = Self.accessMessage
             return
         }
-        session?.enable(at: clock())
-        lastGesture = nil
+        cancelGestures()
+        session?.enable(at: clock(), reusingTest: reusingTest)
+        if enabled { verifiedDevice = input?.connectionID }
         message = nil
     }
 
-    private static let accessMessage = "Choose Grant Accessibility… in the VibeKey menu, then try again."
+    private static let accessMessage = "Allow VibeKey in Accessibility on the Device tab, then try again."
 
     private func handle(_ event: DJIMicEvent) {
         let now = clock()
@@ -142,49 +210,45 @@ final class DJIMicController {
             resetSession()
             message = text
         case .ready:
-            resetSession()
-            session = DJIMicSession(connectedAt: now, multipleTaps: profile.hasMultipleTaps)
+            beginSession(at: now)
         case let .failed(reason):
             stop()
             message = reason
         case let .tap(tap):
             guard session?.receive(tap, now: now) != nil else { return }
+            preview.reset()
+            showingPreview = false
             tapPulse &+= 1
-            guard profile.hasMultipleTaps else { return perform(.single) }
-            if let deadline = burst.deadline, tap.ended >= deadline { finishTaps() }
-            guard listening else { return }
-            tapTimer?.invalidate()
-            if let gesture = burst.tap(at: tap.ended) {
-                perform(gesture)
-            } else {
-                scheduleTaps()
+            if enabled && profile.mode == .timedSelector {
+                if hardware.phase == nil {
+                    guard let app = foreground() else { return }
+                    target = app
+                } else if !selectorVisible() || target != foreground() {
+                    hardware.cancel()
+                    target = nil
+                    return
+                }
             }
+            let time = profile.mode == .timedSelector ? tap.began : tap.ended
+            hardware.tap(at: time, profile: profile)
         }
     }
 
-    private func scheduleTaps() {
-        guard let deadline = burst.deadline else { return }
-        let timer = Timer(timeInterval: max(0, deadline - clock()), repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.finishTaps() }
-        }
-        tapTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
-    }
+    func finishTaps() { gesture.advance() }
 
-    func finishTaps() {
-        tapTimer?.invalidate()
-        tapTimer = nil
-        if let gesture = burst.finish(at: clock()) { perform(gesture) }
-        if burst.deadline != nil { scheduleTaps() }
-    }
-
-    private func perform(_ gesture: DJITapGesture) {
-        lastGesture = gesture
+    private func perform(_ gesture: DJIAction) {
         let text = profile[gesture]
         guard !text.isEmpty else { return }
         guard enabled else {
             hasTestedShortcut = true
             return
+        }
+        if profile.mode == .timedSelector {
+            guard let target, target == foreground() else {
+                hardware.reset()
+                return
+            }
+            self.target = nil
         }
         guard trusted() else {
             stop()
