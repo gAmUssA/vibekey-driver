@@ -28,7 +28,7 @@ let defaultConfig = """
 """
 
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let pollInterval: TimeInterval = 3
 
     private let log = Logger(subsystem: "dev.vibekey", category: "app")
@@ -42,14 +42,22 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let statusLine = NSMenuItem(title: "VibeKey: waiting for device", action: nil, keyEquivalent: "")
     private let lastLine = NSMenuItem(title: "Last: —", action: nil, keyEquivalent: "")
     private let waitingHeader = NSMenuItem(title: "No agents waiting", action: nil, keyEquivalent: "")
+    private let djiItem = NSMenuItem(title: "DJI Mic…", action: #selector(showDJIMic), keyEquivalent: "")
+    private let stopDJIItem = NSMenuItem(title: "Stop DJI Mic", action: #selector(stopDJIMic), keyEquivalent: "")
     private var waitingItems: [NSMenuItem] = []
     private lazy var controlCenter = ControlCenterWindowController { [weak self] in self?.reloadConfig() }
+    private lazy var djiWindow = DJIMicWindowController(model: controlCenter.model)
     /// Separate decoder so the control center sees raw key edges independent of gesture timing.
     private var liveDecoder = ReportDecoder()
 
     func applicationDidFinishLaunching(_: Notification) {
         buildMenu()
         reloadConfig()
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                     NSWorkspace.sessionDidResignActiveNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(stopDJIMic), name: name, object: nil)
+        }
         listener.onReport = { [weak self] bytes in
             MainActor.assumeIsolated { self?.handle(bytes) }
         }
@@ -81,6 +89,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(waitingHeader)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Customize VibeKey…", action: #selector(showControlCenter), keyEquivalent: ",").target = self
+        menu.delegate = self
+        djiItem.target = self
+        menu.addItem(djiItem)
+        stopDJIItem.target = self
+        menu.addItem(stopDJIItem)
         menu.addItem(withTitle: "Open Config", action: #selector(openConfig), keyEquivalent: "o").target = self
         menu.addItem(withTitle: "Reload Config", action: #selector(reloadConfig), keyEquivalent: "r").target = self
         menu.addItem(withTitle: "Grant Accessibility…", action: #selector(requestAccessibility), keyEquivalent: "")
@@ -109,6 +122,18 @@ final class AppController: NSObject, NSApplicationDelegate {
     @objc private func openConfig() { NSWorkspace.shared.open(configURL) }
 
     @objc private func showControlCenter() { controlCenter.show() }
+
+    @objc private func showDJIMic() { djiWindow.show() }
+
+    @objc private func stopDJIMic(_ sender: Any) { controlCenter.model.dji.stop() }
+
+    func applicationWillTerminate(_ notification: Notification) { stopDJIMic(notification) }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let dji = controlCenter.model.dji
+        djiItem.state = dji.enabled ? .on : .off
+        stopDJIItem.isHidden = !dji.listening
+    }
 
     @objc private func requestAccessibility() {
         // Literal value of kAXTrustedCheckOptionPrompt; the imported global is not concurrency-safe in Swift 6.

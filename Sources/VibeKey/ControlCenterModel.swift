@@ -14,6 +14,7 @@ final class ControlCenterModel {
     enum RecordingTarget: Equatable {
         case binding(DeviceControl)
         case keystroke(DeviceControl, Gesture)
+        case djiShortcut
     }
 
     enum Finish: String, CaseIterable {
@@ -58,6 +59,7 @@ final class ControlCenterModel {
     var drafts: [DeviceControl: String] = [:]
     var writeStates: [DeviceControl: WriteState] = [:]
 
+    let dji = DJIMicController()
     var recording: RecordingTarget?
     var liveModifiers = ModifierSet()
 
@@ -186,6 +188,7 @@ final class ControlCenterModel {
 
     func startRecording(_ target: RecordingTarget) {
         stopRecording()
+        if dji.enabled { dji.stop() }
         recording = target
         liveModifiers = []
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
@@ -223,6 +226,8 @@ final class ControlCenterModel {
             writeStates[control] = .idle
         case let .keystroke(control, gesture):
             if let keystroke = try? Keystroke(parse: text) { setAction(.keystroke(keystroke), for: control, gesture: gesture) }
+        case .djiShortcut:
+            dji.setShortcut(text)
         }
         stopRecording()
         return true

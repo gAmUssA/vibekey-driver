@@ -1,10 +1,12 @@
 # VibeKey driver
 
-Unofficial; not affiliated with or endorsed by Ulanzi.
+Unofficial. Independent of Ulanzi and DJI.
 
 Native macOS menu-bar app that replaces Ulanzi Studio for the Ulanzi VibeKey (USB "AU05", VID `0xFFF1`, PID `0x00DD`).
 It reads the device's keyboard reports, listen-only, and maps each control's tap / double-tap / hold to shell commands, keystrokes, or actions on AI coding agents running in Rex terminals.
 It writes to the device only when you run `--bind`. Protocol: [PROTOCOL.md](PROTOCOL.md). Agent guide: [AGENTS.md](AGENTS.md).
+
+You can also use a [DJI transmitter’s Link button](#dji-mic-shortcuts) to toggle your existing dictation app. This works independently of the Ulanzi pad.
 
 ## Prerequisites
 
@@ -27,6 +29,28 @@ First launch:
 3. Quit Ulanzi Studio and remove it from Login Items — while it runs, the device reports buttons only to Ulanzi Studio. It is not needed for anything else.
 
 `scripts/bundle.sh` signs with your first "Apple Development" identity (override with `SIGN_IDENTITY`), so these grants survive rebuilds; without one it signs ad hoc and macOS may ask again after each build.
+
+## DJI Mic shortcuts
+
+Choose a **single-press toggle** in your dictation app. VibeKey sends one key down and up per Link tap. It starts with **Control–Option–Space**, the same shortcut as the VibeKey mic preset. Your dictation app still chooses the audio input and handles transcription.
+
+| Microphone | Connect to your Mac | What to check |
+|---|---|---|
+| DJI Mic Mini | USB receiver, paired with the transmitter | Use the transmitter’s Link button. The receiver’s button serves a different purpose. |
+| DJI Mic 3 | USB receiver, paired with the transmitter | Start in two-channel mode. Four-channel receivers are recognized, but Link support in that mode needs hardware confirmation. |
+| DJI Mic 2 | Direct Bluetooth from the transmitter | The [Osmo Pocket 3 Creator Combo](https://us.store.dji.com/products/osmo-pocket-3) includes this transmitter. A USB cable on the transmitter does not act like a receiver. |
+
+1. Connect the mic, then choose **DJI Mic…** in the VibeKey menu. Select the model and connection. To change the shortcut, click it and press a key with Control, Option or Command, or use F1–F20. Esc cancels. If your dictation app intercepts the keys, choose **Type…** and enter the shortcut by name, such as `ctrl+option+d`.
+2. Click **Start Test**. USB needs Input Monitoring. Bluetooth asks for access on first use. Tap **Link** briefly on the transmitter. Check that **Test taps** goes up by one and that dictation stays idle. Avoid rapid double presses or holding Link, which can change the mic’s mode.
+3. Choose **Enable Shortcut** after a successful tap. If needed, grant Accessibility from the VibeKey menu. Close the window and tap Link once to start dictation, then once to stop. Use **Stop DJI Mic** in the menu to release the buttons.
+
+Only the source and shortcut are remembered. Starting a new connection, changing the source, sleeping the Mac or relaunching requires another test. Closing the window during a test stops listening. Only one receiver or transmitter of the chosen type should be connected. Two transmitters sharing a receiver can produce the same button event.
+
+**Mic 2 pairing** — Disconnect the transmitter from the camera or receiver. If the status light is green, hold Record for three seconds to switch to Bluetooth. Hold Link for two seconds until the light flashes blue quickly. Connect **DJI-MIC2-XXXXXX** in System Settings → Bluetooth. See [DJI’s pairing diagram, page 22](https://dl.djicdn.com/downloads/DJI_Mic_2/20240426/UM/DJI_Mic_2_User_Manual_V1.2_EN.pdf#page=22).
+
+**Audio and privacy** — USB button access is exclusive while listening to prevent system volume changes. You can select the USB receiver as your dictation input. Mic 2 Bluetooth reports may pause when macOS uses the same transmitter for headset audio. If taps stop, try a different input and output, reconnect and test again. VibeKey skips Bluetooth audio blocks without decoding, saving or forwarding them. It never changes audio settings or sends DJI control commands.
+
+These integrations use [community protocol observations](PROTOCOL.md#dji-mic-button-inputs). Firmware support varies. A successful physical test on your setup is the compatibility check.
 
 ## Device setup
 
@@ -146,6 +170,15 @@ swift test
 7. Menu → **Customize VibeKey…**: pressing Check on the device selects it on screen; **Write to Device** shows "Device now sends F16 · config already matched".
 
 Pass: all seven observed.
+
+### DJI hardware checks
+
+CI exercises the button logic and controller with a simulated shortcut sender. Testing the actual IOKit and Bluetooth listeners, the DJI window and macOS event delivery requires hardware and user-granted permissions.
+
+1. For each source, follow [DJI Mic shortcuts](#dji-mic-shortcuts). Check that **Enable Shortcut** stays unavailable until a Link tap, and that three spaced taps count exactly three times. Verify system volume stays unchanged on USB.
+2. With a blank document focused, enable the shortcut and tap Link twice at least a second apart. Expect one start and one stop in the dictation app. Confirm other keyboards’ volume keys still work.
+3. Unplug the receiver or disconnect Bluetooth. Check that listening stops and reconnecting alone sends nothing. Repeat with **Stop DJI Mic**, sleep and relaunch. Retest before enabling each time.
+4. Confirm the VibeKey mic key still works with DJI listening, and that the audio input and VibeKey config are unchanged.
 
 `tools/sniff.swift` is a read-only capture instrument used to write PROTOCOL.md; the app does not use it.
 
