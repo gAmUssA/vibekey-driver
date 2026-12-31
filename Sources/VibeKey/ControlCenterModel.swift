@@ -238,8 +238,12 @@ final class ControlCenterModel {
             }
             return true
         }
-        if fn.keyDown(keyCode) {
-            if acceptsFn { modifiers.insert(.function) } else if refuseFn() { return true }
+        if fn.keyDown(keyCode, fnFlag: flags.contains(.function)) {
+            guard acceptsFn else {
+                refuseFn()
+                return true
+            }
+            modifiers.insert(.function)
         }
         // Esc alone cancels; bind Escape from the presets menu.
         if keyCode == 53, modifiers.isEmpty {
@@ -259,13 +263,15 @@ final class ControlCenterModel {
         }
     }
 
-    /// Ends a device recording that used Fn and says why, keeping the previous key. False for other targets.
-    @discardableResult
-    private func refuseFn() -> Bool {
-        guard case let .binding(control) = recording else { return false }
-        writeStates[control] = .failed("The VibeKey can't store Fn. Record it under VibeKey does instead.")
+    private func refuseFn() {
+        switch recording {
+        case let .binding(control):
+            writeStates[control] = .failed("The VibeKey can't store Fn. Record it under VibeKey does instead.")
+        case .djiShortcut:
+            dji.refuseFn()
+        default: return
+        }
         stopRecording()
-        return true
     }
 
     private func finishRecording(_ text: String) {

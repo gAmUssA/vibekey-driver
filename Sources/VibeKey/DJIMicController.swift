@@ -129,6 +129,11 @@ final class DJIMicController {
         editProfiles { $0.set(text, for: gesture) }
     }
 
+    func refuseFn() {
+        clearNotice()
+        message = "DJI shortcuts can’t use Fn or Globe. Your previous shortcut is unchanged."
+    }
+
     func startTesting() {
         switch source {
         case .miniUSB, .mic3USB: start(DJIUSBListener(source: source))

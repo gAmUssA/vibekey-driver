@@ -24,9 +24,11 @@ struct FnTracker {
     }
 
     /// Whether this key press is an Fn chord. Fn+arrow already arrives as Home or End, and Fn+F5 as F5.
-    mutating func keyDown(_ keyCode: UInt16) -> Bool {
+    mutating func keyDown(_ keyCode: UInt16, fnFlag: Bool = false) -> Bool {
         usedWithKey = true
-        guard isDown, let name = Keystroke.describe(keyCode: keyCode, modifiers: []) else { return false }
+        guard isDown || fnFlag, let name = Keystroke.describe(keyCode: keyCode, modifiers: []) else { return false }
+        // Arrow keys carry the function flag even when the user never pressed Fn.
+        if !isDown && ["up", "down", "left", "right"].contains(name) { return false }
         let translated: Set<String> = ["home", "end", "pageup", "pagedown", "forwarddelete"]
         let isFunctionKey = name.hasPrefix("f") && Int(name.dropFirst()) != nil
         return !translated.contains(name) && !isFunctionKey

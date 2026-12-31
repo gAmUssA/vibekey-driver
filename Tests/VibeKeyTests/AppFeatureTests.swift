@@ -56,6 +56,40 @@ struct AppFeatureTests {
         }
     }
 
+    @MainActor
+    @Test func djiRecorderRejectsFnInsteadOfSavingAShorterShortcut() throws {
+        for sequence in ["globe", "fn-with-key", "already-held"] {
+            let suite = "VibeKeyTests." + UUID().uuidString
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+            let mic = DJIMicController(defaults: defaults)
+            let model = ControlCenterModel(dji: mic, config: URL(fileURLWithPath: "/dev/null"), onConfigChanged: {})
+            model.recording = .djiShortcut(.single)
+            if sequence != "already-held" {
+                _ = model.recorded(isFlags: true, keyCode: 0x3F, flags: .function)
+            }
+            if sequence == "globe" {
+                _ = model.recorded(isFlags: true, keyCode: 0x3F, flags: [])
+            } else {
+                _ = model.recorded(isFlags: false, keyCode: 0x00, flags: [.function, .command])
+            }
+            #expect(mic.shortcut == "ctrl+option+space")
+            #expect(mic.message?.contains("Fn") == true)
+            #expect(model.recording == nil)
+            #expect(defaults.object(forKey: "djiShortcut") == nil)
+        }
+    }
+
+    @MainActor
+    @Test func pressThatStartsWithFnAlreadyDownCannotReplaceTheDeviceDraft() {
+        let recorder = Recorder()
+        recorder.model.drafts[.check] = "f16"
+        recorder.model.recording = .binding(.check)
+        recorder.key(0x00, [.function, .command])
+        #expect(recorder.model.drafts[.check] == "f16")
+        #expect(recorder.model.recording == nil)
+    }
+
     @Test func fnChordsOfModifiersRecordInEitherOrder() {
         var fn = FnTracker()
         #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: []) == nil)
