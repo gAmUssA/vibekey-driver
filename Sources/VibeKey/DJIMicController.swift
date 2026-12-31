@@ -4,6 +4,7 @@ import Observation
 import VibeKeyCore
 
 enum DJIMicEvent {
+    case progress(String)
     case ready
     case tap(DJITap)
     case failed(String)
@@ -18,59 +19,72 @@ protocol DJIMicInput: AnyObject {
 /// Preferences survive a relaunch. Listening and permission to send shortcuts belong to one connection.
 @Observable @MainActor
 final class DJIMicController {
-    static let defaultShortcut = "ctrl+option+space"
-    private let defaults: UserDefaults
+    static let defaultShortcut = DJIMicProfile.defaultShortcut
+    private let preferences: DJIMicPreferences
     private let clock: () -> TimeInterval
     private let trusted: () -> Bool
     private let post: (Keystroke) -> Bool
     private var input: (any DJIMicInput)?
     private var session: DJIMicSession?
+    private var burst = DJITapSequence()
+    private var tapTimer: Timer?
     private(set) var source: DJIMicSource
-    private(set) var shortcut: String
+    private(set) var profiles: DJIMicProfiles
     private(set) var message: String?
     private(set) var sentCount = 0
+    private(set) var lastGesture: DJITapGesture?
+    private(set) var tapPulse = 0
 
+    var profile: DJIMicProfile { profiles.current }
+    var shortcut: String { profile[.single] }
     var listening: Bool { input != nil }
     var enabled: Bool { session?.isEnabled == true }
     var testCount: Int { session?.testCount ?? 0 }
+    var pendingTaps: Int { burst.count }
+    var canEnable: Bool { testCount > 0 && !enabled && pendingTaps == 0 && hasTestedShortcut }
+    private var hasTestedShortcut = false
 
     init(defaults: UserDefaults = .standard,
          clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          trusted: @escaping () -> Bool = AXIsProcessTrusted,
          post: @escaping (Keystroke) -> Bool = ActionRunner.post) {
-        self.defaults = defaults
+        let preferences = DJIMicPreferences(defaults: defaults)
+        self.preferences = preferences
         self.clock = clock
         self.trusted = trusted
         self.post = post
-        source = DJIMicSource(rawValue: defaults.string(forKey: "djiSource") ?? "") ?? .miniUSB
-        let saved = defaults.string(forKey: "djiShortcut") ?? ""
-        shortcut = Self.normalizedShortcut(saved) ?? Self.defaultShortcut
+        source = preferences.source
+        profiles = preferences.profiles(for: preferences.source)
     }
 
     func select(_ source: DJIMicSource) {
         guard source != self.source else { return }
         stop()
         self.source = source
-        defaults.set(source.rawValue, forKey: "djiSource")
+        profiles = preferences.profiles(for: source)
+        preferences.defaults.set(source.rawValue, forKey: "djiSource")
     }
 
-    func setShortcut(_ text: String) {
+    func editProfiles(_ edit: (inout DJIMicProfiles) -> Void) {
         stop()
-        guard let text = Self.normalizedShortcut(text) else {
+        var changed = profiles
+        edit(&changed)
+        guard changed != profiles else { return }
+        do {
+            try preferences.save(changed, for: source)
+            profiles = changed
+        } catch {
+            message = "Couldn’t save the mic profile. Your previous settings are still in use."
+        }
+    }
+
+    func setShortcut(_ text: String, for gesture: DJITapGesture = .single) {
+        guard (text.isEmpty && gesture != .single) || DJIMicProfile.shortcut(text) != nil else {
+            stop()
             message = "Use Control, Option or Command with a key, or use a function key."
             return
         }
-        shortcut = text
-        defaults.set(text, forKey: "djiShortcut")
-    }
-
-    static func normalizedShortcut(_ text: String) -> String? {
-        guard !text.components(separatedBy: "+").contains(where: \.isEmpty),
-              let key = try? Keystroke(parse: text) else { return nil }
-        let name = Keystroke.describe(keyCode: key.keyCode, modifiers: []) ?? ""
-        let functionKey = name.hasPrefix("f") && Int(name.dropFirst()) != nil
-        guard functionKey || !key.modifiers.isDisjoint(with: [.control, .option, .command]) else { return nil }
-        return Keystroke.describe(keyCode: key.keyCode, modifiers: key.modifiers)
+        editProfiles { $0.set(text, for: gesture) }
     }
 
     func startTesting() {
@@ -93,19 +107,29 @@ final class DJIMicController {
     func stop() {
         let previous = input
         input = nil
-        session = nil
-        sentCount = 0
-        message = nil
+        resetSession()
         previous?.stop()
     }
 
+    private func resetSession() {
+        tapTimer?.invalidate()
+        tapTimer = nil
+        burst = DJITapSequence()
+        hasTestedShortcut = false
+        lastGesture = nil
+        session = nil
+        sentCount = 0
+        message = nil
+    }
+
     func enable() {
-        guard testCount > 0, !enabled else { return }
+        guard canEnable else { return }
         guard trusted() else {
             message = Self.accessMessage
             return
         }
         session?.enable(at: clock())
+        lastGesture = nil
         message = nil
     }
 
@@ -114,25 +138,64 @@ final class DJIMicController {
     private func handle(_ event: DJIMicEvent) {
         let now = clock()
         switch event {
+        case let .progress(text):
+            resetSession()
+            message = text
         case .ready:
-            session = DJIMicSession(connectedAt: now)
-            message = nil
+            resetSession()
+            session = DJIMicSession(connectedAt: now, multipleTaps: profile.hasMultipleTaps)
         case let .failed(reason):
             stop()
             message = reason
         case let .tap(tap):
-            guard session?.receive(tap, now: now) == .sendShortcut else { return }
-            guard trusted() else {
-                stop()
-                message = Self.accessMessage
-                return
+            guard session?.receive(tap, now: now) != nil else { return }
+            tapPulse &+= 1
+            guard profile.hasMultipleTaps else { return perform(.single) }
+            if let deadline = burst.deadline, tap.ended >= deadline { finishTaps() }
+            guard listening else { return }
+            tapTimer?.invalidate()
+            if let gesture = burst.tap(at: tap.ended) {
+                perform(gesture)
+            } else {
+                scheduleTaps()
             }
-            guard let key = try? Keystroke(parse: shortcut), post(key) else {
-                stop()
-                message = "Couldn’t send the shortcut. Check the shortcut and test again."
-                return
-            }
-            sentCount += 1
         }
+    }
+
+    private func scheduleTaps() {
+        guard let deadline = burst.deadline else { return }
+        let timer = Timer(timeInterval: max(0, deadline - clock()), repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finishTaps() }
+        }
+        tapTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func finishTaps() {
+        tapTimer?.invalidate()
+        tapTimer = nil
+        if let gesture = burst.finish(at: clock()) { perform(gesture) }
+        if burst.deadline != nil { scheduleTaps() }
+    }
+
+    private func perform(_ gesture: DJITapGesture) {
+        lastGesture = gesture
+        let text = profile[gesture]
+        guard !text.isEmpty else { return }
+        guard enabled else {
+            hasTestedShortcut = true
+            return
+        }
+        guard trusted() else {
+            stop()
+            message = Self.accessMessage
+            return
+        }
+        guard let key = try? Keystroke(parse: text), post(key) else {
+            stop()
+            message = "Couldn’t send the shortcut. Check the shortcut and test again."
+            return
+        }
+        sentCount += 1
     }
 }

@@ -2,6 +2,9 @@ VibeKey uses the following MIT-licensed work for DJI button support.
 
 https://github.com/Misakago/dji-vibe-mic
 Copyright (c) 2026 Misakago
+Includes the original Mic Mini, Mic 2 and Mic 3 transmitter illustrations
+(Rest.png and Down.png) from Resources/Practice at revision
+4537889d22152d6c483829a0cc1f33cc8594733f.
 
 https://github.com/JosssphZhou/dji-vibe-mic
 Copyright (c) 2026 Misakago

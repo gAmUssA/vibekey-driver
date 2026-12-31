@@ -12,6 +12,7 @@ struct DJIMicControllerTests {
 
         func start(_ receive: @escaping (DJIMicEvent) -> Void) { callback = receive }
         func stop() { stopped = true }
+        func progress(_ text: String) { callback?(.progress(text)) }
         func ready() { callback?(.ready) }
         func disconnect() { callback?(.failed("Disconnected")) }
         func tap(_ time: TimeInterval) { callback?(.tap(DJITap(began: time, ended: time))) }
@@ -46,6 +47,22 @@ struct DJIMicControllerTests {
             input.ready()
             now = 2
             input.tap(now)
+        }
+
+        func tap(at time: TimeInterval) {
+            now = time
+            input.tap(time)
+        }
+
+        func finish(at time: TimeInterval) {
+            now = time
+            mic.finishTaps()
+        }
+
+        func testMultiTapProfile() {
+            mic.editProfiles { $0.select("Dictate & Edit") }
+            practice()
+            finish(at: 2.85)
         }
     }
 
@@ -108,6 +125,26 @@ struct DJIMicControllerTests {
         #expect(rig.posted.isEmpty)
     }
 
+    @Test func connectionProgressNeverCountsAsAButtonTest() throws {
+        let rig = try Rig()
+        rig.practice()
+        rig.mic.enable()
+        rig.input.progress("Waiting for Mic 2 reports…")
+        rig.now = 3
+        rig.input.tap(rig.now)
+        rig.mic.enable()
+        #expect(rig.mic.listening)
+        #expect(!rig.mic.enabled)
+        #expect(rig.mic.testCount == 0)
+        #expect(rig.mic.message == "Waiting for Mic 2 reports…")
+        rig.input.ready()
+        #expect(rig.mic.message == nil)
+        rig.now = 4
+        rig.input.tap(rig.now)
+        #expect(rig.mic.testCount == 1)
+        #expect(rig.posted.isEmpty)
+    }
+
     @Test func losingAccessibilityOrFailingToPostStopsListening() throws {
         for trusted in [true, false] {
             let rig = try Rig()
@@ -164,5 +201,100 @@ struct DJIMicControllerTests {
         #expect(rig.defaults.string(forKey: "djiShortcut") == "ctrl+option+d")
         rig.mic.setShortcut("Shift+F20")
         #expect(rig.mic.shortcut == "shift+f20")
+    }
+}
+
+extension DJIMicControllerTests {
+    @Test func eachMicRemembersItsKeysAndSelectedProfileAcrossLaunches() throws {
+        let rig = try Rig()
+        rig.defaults.set("f15", forKey: "djiShortcut")
+        #expect(rig.mic.shortcut == "f15")
+        rig.mic.editProfiles { $0.duplicate(as: "Notes") }
+        rig.mic.setShortcut("f16")
+        rig.mic.setShortcut("cmd+z", for: .double)
+        rig.mic.setShortcut("cmd+shift+z", for: .triple)
+        rig.mic.select(.mic2Bluetooth)
+        #expect(rig.mic.shortcut == "f15")
+        #expect(!rig.mic.profile.hasMultipleTaps)
+        rig.mic.setShortcut("f17")
+        let relaunched = DJIMicController(defaults: rig.defaults)
+        #expect(relaunched.shortcut == "f17")
+        relaunched.select(.miniUSB)
+        #expect(relaunched.profile.name == "Notes")
+        #expect(relaunched.shortcut == "f16")
+        #expect(relaunched.profile[.double] == "cmd+z")
+        #expect(relaunched.profile[.triple] == "shift+cmd+z")
+        relaunched.select(.mic3USB)
+        #expect(relaunched.shortcut == "f15")
+        #expect(!relaunched.listening)
+    }
+
+    @Test func groupedTapsSendExactlyOneShortcutAndTestsNeverPost() throws {
+        let rig = try Rig()
+        rig.testMultiTapProfile()
+        #expect(rig.mic.lastGesture == .single)
+        rig.tap(at: 3)
+        rig.tap(at: 3.5)
+        rig.mic.enable()
+        #expect(!rig.mic.enabled)
+        rig.finish(at: 4.35)
+        #expect(rig.mic.lastGesture == .double)
+        #expect(rig.mic.testCount == 3)
+        #expect(rig.posted.isEmpty)
+        rig.mic.enable()
+        rig.tap(at: 5)
+        #expect(rig.posted.isEmpty)
+        rig.finish(at: 5.85)
+        rig.tap(at: 6)
+        rig.tap(at: 6.5)
+        rig.finish(at: 7.35)
+        rig.tap(at: 8)
+        rig.tap(at: 8.5)
+        rig.tap(at: 9)
+        rig.finish(at: 10)
+        let expected = try ["ctrl+option+space", "cmd+z", "shift+cmd+z"].map { try Keystroke(parse: $0) }
+        #expect(rig.posted == expected)
+        #expect(rig.mic.sentCount == 3)
+    }
+
+    @Test func pendingTapsCannotSurviveDisconnectProfileChangeOrLossOfAccess() throws {
+        for reason in ["disconnect", "edit", "switch", "trust", "stop", "late"] {
+            let rig = try Rig()
+            rig.testMultiTapProfile()
+            rig.mic.enable()
+            rig.tap(at: 4)
+            switch reason {
+            case "disconnect": rig.input.disconnect()
+            case "edit": rig.mic.setShortcut("f19", for: .double)
+            case "switch": rig.mic.editProfiles { $0.select("Dictation") }
+            case "trust": rig.trusted = false
+            case "stop": rig.mic.stop()
+            default: break
+            }
+            rig.finish(at: reason == "late" ? 6 : 4.85)
+            #expect(rig.posted.isEmpty)
+            if reason != "late" { #expect(!rig.mic.listening) }
+        }
+    }
+
+    @Test func unassignedGestureCannotEnableOrFallThroughToTheSingleKey() throws {
+        let rig = try Rig()
+        rig.mic.setShortcut("f19", for: .triple)
+        rig.practice()
+        rig.tap(at: 2.5)
+        rig.finish(at: 3.35)
+        #expect(rig.mic.lastGesture == .double)
+        #expect(!rig.mic.canEnable)
+        rig.tap(at: 4)
+        rig.finish(at: 4.85)
+        rig.mic.enable()
+        #expect(rig.mic.enabled)
+        rig.tap(at: 5.5)
+        rig.tap(at: 6)
+        rig.finish(at: 6.85)
+        #expect(rig.posted.isEmpty)
+        rig.mic.setShortcut("", for: .triple)
+        #expect(!rig.mic.profile.hasMultipleTaps)
+        #expect(!rig.mic.listening)
     }
 }
