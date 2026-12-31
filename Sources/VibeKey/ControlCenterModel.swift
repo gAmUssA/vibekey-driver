@@ -14,7 +14,7 @@ final class ControlCenterModel {
     enum RecordingTarget: Equatable {
         case binding(DeviceControl)
         case keystroke(DeviceControl, Gesture)
-        case djiShortcut(DJITapGesture)
+        case djiShortcut(DJIAction)
     }
 
     enum Finish: String, CaseIterable {
@@ -59,7 +59,7 @@ final class ControlCenterModel {
     var drafts: [DeviceControl: String] = [:]
     var writeStates: [DeviceControl: WriteState] = [:]
 
-    let dji = DJIMicController()
+    let dji: DJIMicController
     var recording: RecordingTarget?
     var liveModifiers = ModifierSet()
 
@@ -68,7 +68,8 @@ final class ControlCenterModel {
     private var workspaceObservers: [NSObjectProtocol] = []
     private let onConfigChanged: () -> Void
 
-    init(onConfigChanged: @escaping () -> Void) {
+    init(dji: DJIMicController = DJIMicController(), onConfigChanged: @escaping () -> Void) {
+        self.dji = dji
         self.onConfigChanged = onConfigChanged
         refreshUlanziRunning()
         let center = NSWorkspace.shared.notificationCenter

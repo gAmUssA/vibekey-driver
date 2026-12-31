@@ -40,14 +40,27 @@ Choose a **single-press toggle** in your dictation app. The default is **Control
 | DJI Mic 3 | USB receiver, paired with the transmitter | Start in two-channel mode. Four-channel receivers are recognized, but Link support in that mode needs hardware confirmation. |
 | DJI Mic 2 | Direct Bluetooth from the transmitter | The [Osmo Pocket 3 Creator Combo](https://us.store.dji.com/products/osmo-pocket-3) includes this transmitter. A USB cable on the transmitter does not act like a receiver. |
 
-1. Connect the mic, choose **DJI Mic…** in the VibeKey menu, then select its model and profile. **Dictation** sends a shortcut immediately on each tap. **Dictate & Edit** starts with the same shortcut, plus Undo (⌘Z) on a double tap and Redo (⇧⌘Z) on a triple tap.
-2. Click **Link** on the picture or click a shortcut to record it. Use Control, Option or Command with a key, or F1–F20. Esc cancels. If another app intercepts a shortcut, choose **Type…** and enter it by name, such as `ctrl+option+d`. The arrow beside a row offers common shortcuts and **No Action** for the extra gestures.
-3. Click **Start Test**. USB needs Input Monitoring. Bluetooth asks for access on first use. Tap **Link** briefly on the transmitter. Check the tap count and the recognized shortcut. No keys are sent in test mode.
-4. Choose **Enable Shortcuts** after a successful test. If needed, grant Accessibility from the VibeKey menu. You can now close the window. Choose **Stop DJI Mic** in the menu to release the buttons.
+Choose **DJI Mic…** from VibeKey’s menu. You can try the pictured mic before connecting hardware.
 
-**Tap timing** — For profiles with multiple gestures, tap about half a second apart. VibeKey waits 0.8 seconds after the first or second tap and recognizes a triple tap immediately. Only the matching shortcut fires. To restore instant single taps, clear both extra gestures. Avoid holding Link or pressing it in rapid succession, which can change the mic’s mode.
+1. **Device** shows the selected mic, connection, permissions and battery level when macOS reports it. Pick one receiver or a paired Mic 2. USB button input needs Input Monitoring. Bluetooth asks for access on the first test.
+2. **Shortcuts** stores a mode and keys in each profile. Click a key to record it, or open the arrow menu for **Type Shortcut…** and presets. Use a Control, Option or Command chord, or F1–F20. Esc cancels. Only the timed Send action accepts Return by itself. The **…** menu duplicates, renames and deletes profiles for this mic.
+3. **Practice** lets you click the mic to simulate a Link press. Watch the highlighted action and key without sending anything. For a hardware check, choose **Test Link Button** and perform a mapped gesture on the transmitter. Screen clicks never count toward that test.
+4. Choose **Enable Shortcuts** and switch to your dictation app. Accessibility is required for key delivery. Closing the window leaves enabled shortcuts running. Opening Shortcuts or Practice pauses them. Choose **Stop DJI Mic** in the menu to release the buttons.
 
-**Profiles** — The **…** menu beside Profile duplicates, renames and deletes profiles. Changes save automatically on this Mac, separately for each model. Switch profiles or microphones, disconnect, sleep or relaunch and you’ll need another test. Closing the window during a test stops listening. Connect one receiver or transmitter of the chosen type. Two transmitters sharing a receiver can produce the same button event.
+<p>
+  <img src="docs/images/dji-shortcuts.png" width="46%" alt="Mic 2 shortcuts with three timed actions and controls for order, beat length and highlight color">
+  <img src="docs/images/dji-practice.png" width="46%" alt="Mic 2 practice preview with the Dictate action highlighted on the first beat">
+</p>
+
+| Mode | How to use Link |
+|---|---|
+| **Dictation Only** | Press once to start and again to stop. The existing **Dictation** profile keeps its immediate shortcut. |
+| **Multi-Tap** | Tap about half a second apart. **Dictate & Edit** uses one tap to dictate, two to undo and three to redo. When extra actions are assigned, VibeKey waits 0.8 seconds after the first or second tap. A third tap completes the gesture immediately. |
+| **Timed Selector** | Press once, then press again during the highlighted action. Wait to cancel. The defaults are Dictate, Send (Return) and Undo (⌘Z). Reorder them, change the highlight color or pick a beat length of 650, 850 or 1,100 ms. |
+
+**Timed dictation** — Selecting Dictate makes the next press send the toggle immediately. VibeKey tracks its own toggle and cannot see your dictation app’s state. If you stopped another way, choose **Device → Reset** before the next press. **Send** presses the configured key in the active app. Return may submit a message. A change of foreground app, a hidden selector or a press spanning two actions cancels the selection. Try the timing in Practice first. The [reference app](https://github.com/Misakago/dji-vibe-mic/blob/18095998fc8a6bfbc1dd1662743eb6bb3efbe176/README.en.md) warns that rapid double presses can switch the original Mic Mini into receiver mode.
+
+**Reconnecting** — Every connection begins with shortcuts off. After a successful test and enable, VibeKey can reuse that test during the current launch for the same paired Mic 2 or the same USB attachment. Click **Test Link Button**, then **Enable Shortcuts** when it says **Already tested**. Test again after restarting, changing devices, profiles, actions or timing, or unplugging a receiver. A new name or highlight color keeps the test. Two transmitters sharing a receiver can produce the same button event.
 
 **Mic 2 pairing** — Disconnect the transmitter from the camera or receiver. If the status light is green, hold Record for three seconds to switch to Bluetooth. Hold Link for two seconds until the light flashes blue quickly. Connect **DJI-MIC2-XXXXXX** in System Settings → Bluetooth. See [DJI’s pairing diagram, page 22](https://dl.djicdn.com/downloads/DJI_Mic_2/20240426/UM/DJI_Mic_2_User_Manual_V1.2_EN.pdf#page=22).
 
@@ -178,13 +191,14 @@ Pass: all seven observed.
 
 ### DJI hardware checks
 
-CI exercises the button logic and controller with a simulated shortcut sender. Testing the actual IOKit and Bluetooth listeners, the DJI window and macOS event delivery requires hardware and user-granted permissions.
+CI uses a simulated shortcut sender. The Practice picture also works without a mic.
 
-1. For each source, follow [DJI Mic shortcuts](#dji-mic-shortcuts). Check that **Enable Shortcuts** stays unavailable until a mapped gesture finishes, and that three spaced taps count exactly three times. Verify system volume stays unchanged on USB.
-2. With a blank document focused, enable the shortcut and tap Link twice at least a second apart. Expect one start and one stop in the dictation app. Confirm other keyboards’ volume keys still work.
-3. Unplug the receiver or disconnect Bluetooth. Check that listening stops and reconnecting alone sends nothing. Repeat with **Stop DJI Mic**, sleep and relaunch. Retest before enabling each time.
-4. Duplicate **Dictate & Edit**, change one shortcut, and try each gesture in test mode. Expect one matching result for each group. Switch mics and back, then relaunch. Verify that the selected profile and shortcuts persist and listening stays off.
-5. Confirm the VibeKey mic key still works with DJI listening. Check the VibeKey config and the Mac’s input and output after reconnecting.
+1. Choose Timed Selector. Click the picture twice to choose an action. Verify that no key is sent, the physical press count is unchanged and waiting through all three beats cancels.
+2. For each source, follow [DJI Mic shortcuts](#dji-mic-shortcuts). On first use, verify that only a mapped gesture on the actual transmitter enables the button. Check USB volume and unrelated keyboards’ volume keys.
+3. In Dictation Only, focus a blank document and press Link twice at least a second apart. Expect one start and one stop. Confirm the VibeKey mic key still works.
+4. Duplicate **Dictate & Edit**, change a key and test each tap count. Change the mode, then change it back and check the saved keys.
+5. In Timed Selector, choose Undo first. Verify the shortcut follows Undo. Use a blank document for live tests. Check the selector leaves focus alone, cancels on an app switch and dismisses on timeout.
+6. Disconnect, stop from the menu, sleep and relaunch. Check that none automatically sends a key. Confirm test reuse only for a previously enabled, unchanged device during one launch. Recheck the Mac’s audio routes after reconnecting.
 
 `tools/sniff.swift` is a read-only capture instrument used to write PROTOCOL.md; the app does not use it.
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0 — 2026-12-31
+
+- Set up DJI microphones in Device, edit per-mic profiles in Shortcuts and try the pictured transmitter in Practice without sending keys.
+- Choose Dictation Only, Multi-Tap or Timed Selector. The timed mode highlights Dictate, Send and Undo over the active app. Customize the keys, order, speed and color.
+- Keep existing single and multi-tap profiles. Reuse a successful test for the same mic and bindings during this launch. Sending shortcuts always requires explicit enable.
+
 ## 0.8.0 — 2026-12-30
 
 - Customize single, double and triple Link taps from each mic’s picture. Duplicate, rename or delete local profiles for Mic Mini, Mic 2 and Mic 3. The default profile keeps your existing single-tap shortcut.

@@ -73,7 +73,7 @@ public struct DJIMicSession: Sendable {
 
     public private(set) var testCount = 0
     public var isEnabled: Bool { enabledAt != nil }
-    private let connectedAt: TimeInterval
+    private var connectedAt: TimeInterval
     private let minimumInterval: TimeInterval
     private var enabledAt: TimeInterval?
     private var lastTap: TimeInterval?
@@ -84,8 +84,17 @@ public struct DJIMicSession: Sendable {
     }
 
     public mutating func enable(at time: TimeInterval) {
-        guard testCount > 0, let lastTap, time >= lastTap else { return }
+        enable(at: time, reusingTest: false)
+    }
+
+    package mutating func enable(at time: TimeInterval, reusingTest: Bool) {
+        guard time >= connectedAt, time >= (lastTap ?? connectedAt), testCount > 0 || reusingTest else { return }
         enabledAt = time
+    }
+
+    package mutating func pause(at time: TimeInterval) {
+        connectedAt = time
+        enabledAt = nil
     }
 
     public mutating func receive(_ tap: DJITap, now: TimeInterval) -> Result? {

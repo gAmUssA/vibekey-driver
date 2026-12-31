@@ -6,7 +6,8 @@ import Testing
 
 @MainActor
 struct DJIMicControllerTests {
-    private final class Input: DJIMicInput {
+    final class Input: DJIMicInput {
+        var connectionID: String?
         private(set) var stopped = false
         private var callback: ((DJIMicEvent) -> Void)?
 
@@ -15,22 +16,28 @@ struct DJIMicControllerTests {
         func progress(_ text: String) { callback?(.progress(text)) }
         func ready() { callback?(.ready) }
         func disconnect() { callback?(.failed("Disconnected")) }
-        func tap(_ time: TimeInterval) { callback?(.tap(DJITap(began: time, ended: time))) }
+        func tap(_ time: TimeInterval, began: TimeInterval? = nil) {
+            callback?(.tap(DJITap(began: began ?? time, ended: time)))
+        }
     }
 
     @MainActor
-    private final class Rig {
+    final class Rig {
         let name = "VibeKeyTests." + UUID().uuidString
         let defaults: UserDefaults
         let input = Input()
         var now = 1.0
         var trusted = true
         var canSend = true
+        var foreground: Int32? = 42
+        var visible = true
         var posted: [Keystroke] = []
         lazy var mic = DJIMicController(
             defaults: defaults,
             clock: { [unowned self] in now },
             trusted: { [unowned self] in trusted },
+            foreground: { [unowned self] in foreground },
+            selectorVisible: { [unowned self] in visible },
             post: { [unowned self] key in
                 posted.append(key)
                 return canSend
@@ -57,6 +64,14 @@ struct DJIMicControllerTests {
         func finish(at time: TimeInterval) {
             now = time
             mic.finishTaps()
+        }
+
+        func testSelector() {
+            mic.editProfiles { $0.setMode(.timedSelector) }
+            practice()
+            finish(at: 2.6)
+            tap(at: 2.9)
+            mic.enable()
         }
 
         func testMultiTapProfile() {
