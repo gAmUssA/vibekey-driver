@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1 (2026-12-31)
+
+- Customize VibeKey separates Mac actions from the shortcut the pad types. Choose **Set Up Push to Talk…** on Mic or **Hold a Shortcut…** on another button.
+- Record or type a shortcut, then save or cancel. VibeKey waits for Save before replacing gestures or storing a shell command.
+- **Check Battery** lets you retry after waking the pad. **Sync to Mac** can update a mismatched shortcut without writing to the pad again.
+- The editor supports standard Mac text shortcuts and keyboard navigation. The menu and editor both show when key actions are paused.
+
 ## 0.10.0 (2026-12-31)
 
 - Battery level and charging state in the menu and the Customize window.
