@@ -159,7 +159,7 @@ struct DJIDeviceView: View {
                     Text(assigned.map { mic.profile.title(for: $0) }.joined(separator: ", "))
                         .foregroundStyle(Color.djiDetail).multilineTextAlignment(.trailing)
                 } else {
-                    DJIKeycaps(text: mic.shortcut)
+                    ShortcutKeycaps(text: mic.shortcut)
                 }
             }
         }

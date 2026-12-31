@@ -125,7 +125,7 @@ struct DJIActionStrip: View {
                         .accessibilityHidden(true)
                     Text(stop ? "Stop dictation" : profile.title(for: action))
                         .fontWeight(active ? .bold : .medium)
-                    DJIKeycaps(text: profile[action])
+                    ShortcutKeycaps(text: profile[action])
                 }
                 .frame(maxWidth: single ? nil : .infinity)
                 .padding(.vertical, single ? 10 : 11)

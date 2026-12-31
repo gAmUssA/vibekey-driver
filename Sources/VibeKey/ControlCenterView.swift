@@ -6,8 +6,16 @@ import VibeKeyCore
 enum Palette {
     static let violet = Color(red: 0x8B / 255, green: 0x5C / 255, blue: 0xF6 / 255)
     static let cyan = Color(red: 0x38 / 255, green: 0xBD / 255, blue: 0xF8 / 255)
-    static let mint = Color(red: 0x34 / 255, green: 0xD3 / 255, blue: 0x99 / 255)
-    static let coral = Color(red: 0xF8 / 255, green: 0x71 / 255, blue: 0x71 / 255)
+    static func mint(_ scheme: ColorScheme) -> Color {
+        scheme == .light
+            ? Color(red: 0x16 / 255, green: 0x84 / 255, blue: 0x5E / 255)
+            : Color(red: 0x34 / 255, green: 0xD3 / 255, blue: 0x99 / 255)
+    }
+    static func coral(_ scheme: ColorScheme) -> Color {
+        scheme == .light
+            ? Color(red: 0xC6 / 255, green: 0x44 / 255, blue: 0x44 / 255)
+            : Color(red: 0xF8 / 255, green: 0x71 / 255, blue: 0x71 / 255)
+    }
     static let metalLight = Color(red: 0xC9 / 255, green: 0xCC / 255, blue: 0xD1 / 255)
     static let metalDark = Color(red: 0x8E / 255, green: 0x92 / 255, blue: 0x98 / 255)
 
@@ -20,16 +28,21 @@ enum Palette {
 
 struct ControlCenterView: View {
     @Bindable var model: ControlCenterModel
+    static let initialSize = NSSize(width: 952, height: 654)
+    static let minimumSize = NSSize(width: 876, height: 608)
+    // The drawing has a physical scale. Keep its controls alongside the editor even on tall displays.
+    static let maximumSize = NSSize(width: 1_120, height: 784)
 
     var body: some View {
         HStack(spacing: 0) {
             DeviceStage(model: model)
-                .frame(width: 440)
+                .frame(width: 416)
             Divider()
             InspectorView(model: model)
-                .frame(minWidth: 460)
+                .frame(minWidth: 459, maxHeight: Self.maximumSize.height)
         }
-        .frame(minWidth: 920, minHeight: 700)
+        .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
@@ -41,15 +54,16 @@ struct DeviceStage: View {
     var body: some View {
         VStack(spacing: 0) {
             PresetBar(model: model)
-                .padding(.top, 44)
-                .padding(.horizontal, 16)
-            Spacer(minLength: 16)
+                .padding(.top, 18)
+                .padding(.horizontal, 20)
+            Spacer(minLength: 10)
             DeviceDrawing(model: model)
-            Spacer(minLength: 24)
-            StatusFooter(model: model)
+            Spacer(minLength: 14)
+            ControlReceiverStatus(model: model)
         }
+        .frame(maxHeight: ControlCenterView.maximumSize.height)
         .frame(maxHeight: .infinity)
-        .background(Color.primary.opacity(0.045))
+        .background(Color.primary.opacity(0.035))
     }
 }
 
@@ -70,16 +84,14 @@ struct DeviceDrawing: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            MicrophoneGrille()
-            DialAssembly(model: model)
-            PushKey(model: model, control: .mic, symbol: "mic.fill", tint: .primary)
-            PushKey(model: model, control: .check, symbol: "checkmark", tint: Palette.mint)
-            PushKey(model: model, control: .cancel, symbol: "xmark", tint: Palette.coral)
+            MicrophoneGrille().environment(\.colorScheme, scheme)
+            DialAssembly(model: model, finish: scheme)
+            PushKey(model: model, control: .mic, symbol: "mic.fill", tint: .primary, finish: scheme)
+            PushKey(model: model, control: .check, symbol: "checkmark", tint: Palette.mint(scheme), finish: scheme)
+            PushKey(model: model, control: .cancel, symbol: "xmark", tint: Palette.coral(scheme), finish: scheme)
         }
         .padding(.top, 22)
         .padding(.bottom, 26)
-        // Keys, labels and glyphs follow the device finish, not the window.
-        .environment(\.colorScheme, scheme)
         .background {
             RoundedRectangle(cornerRadius: 54, style: .continuous)
                 .fill(LinearGradient(colors: Palette.body(scheme), startPoint: .top, endPoint: .bottom))
@@ -108,7 +120,7 @@ struct MicrophoneGrille: View {
         }
         .frame(width: 66, height: 17)
         .background(Capsule().fill(.primary.opacity(0.06)))
-        .accessibilityLabel("Microphone")
+        .accessibilityHidden(true)
     }
 }
 
@@ -118,7 +130,7 @@ struct PushKey: View {
     let control: DeviceControl
     let symbol: String
     let tint: Color
-    @Environment(\.colorScheme) private var scheme
+    let finish: ColorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -127,7 +139,8 @@ struct PushKey: View {
         Button { model.selected = control } label: {
             ZStack {
                     Circle()
-                        .fill(LinearGradient(colors: Palette.body(scheme).reversed(), startPoint: .top, endPoint: .bottom))
+                        .fill(LinearGradient(colors: Palette.body(finish).reversed(),
+                                             startPoint: .top, endPoint: .bottom))
                         .frame(width: 58, height: 58)
                         .shadow(color: .black.opacity(isPressed ? 0.05 : 0.3), radius: isPressed ? 1 : 4, y: isPressed ? 0 : 3)
                     Image(systemName: symbol)
@@ -143,28 +156,32 @@ struct PushKey: View {
                         .opacity(isSelected ? 1 : 0)
                 }
                 .contentShape(Circle())
+                .environment(\.colorScheme, finish)
         }
-        // Label sits just outside the device's right edge, level with the key.
+        // The labels are on the stage. Their contrast follows the window, independent of the pad finish.
         .overlay(alignment: .leading) {
-            Keycap(text: model.bindings[control]?.text, compact: true)
-                .fixedSize()
-                .offset(x: 58 + (DeviceDrawing.bodyWidth - 58) / 2 + 14)
+            Keycap(text: model.padBinding(control)?.text)
+                .frame(width: 92)
+                .offset(x: 29 + DeviceDrawing.bodyWidth / 2 + 2)
+                .allowsHitTesting(false)
         }
         .buttonStyle(.plain)
-        .animation(.spring(duration: 0.18), value: isPressed)
+        .animation(reduceMotion ? nil : .spring(duration: 0.18), value: isPressed)
         .accessibilityLabel(control.title)
-        .accessibilityValue(model.bindings[control]?.text.map(KeyLabel.symbols) ?? "unassigned")
+        .accessibilityValue(model.padBinding(control)?.text.map(KeyLabel.symbols) ?? "unassigned")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityRemoveTraits(isSelected ? [] : .isSelected)
     }
 }
 
 struct DialAssembly: View {
     @Bindable var model: ControlCenterModel
+    let finish: ColorScheme
 
     var body: some View {
-        HStack(spacing: 22) {
+        HStack(spacing: 16) {
             TurnSide(model: model, control: .dialLeft, symbol: "arrow.counterclockwise")
-            Dial(model: model)
+            Dial(model: model).environment(\.colorScheme, finish)
             TurnSide(model: model, control: .dialRight, symbol: "arrow.clockwise")
         }
     }
@@ -182,17 +199,19 @@ struct TurnSide: View {
             VStack(spacing: 8) {
                 Image(systemName: symbol)
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
-                    .frame(width: 34, height: 34)
+                    .foregroundStyle(isSelected ? Color.accentColor : .primary)
+                    .frame(width: 38, height: 38)
                     .background(Circle().strokeBorder(isSelected ? Color.accentColor : .secondary.opacity(0.35), lineWidth: isSelected ? 2 : 1))
-                Keycap(text: model.bindings[control]?.text, compact: true)
+                Keycap(text: model.padBinding(control)?.text).frame(width: 92)
             }
+            .frame(width: 92)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(control.title)
-        .accessibilityValue(model.bindings[control]?.text.map(KeyLabel.symbols) ?? "unassigned")
+        .accessibilityValue(model.padBinding(control)?.text.map(KeyLabel.symbols) ?? "unassigned")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityRemoveTraits(isSelected ? [] : .isSelected)
     }
 }
 
@@ -231,18 +250,19 @@ struct Dial: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .animation(.spring(duration: 0.18), value: isPressed)
+        .animation(reduceMotion ? nil : .spring(duration: 0.18), value: isPressed)
         .onChange(of: model.dialPulse) {
             withAnimation(.easeOut(duration: 0.08)) { flash = true }
             withAnimation(.easeOut(duration: 0.45).delay(0.1)) { flash = false }
         }
         .overlay(alignment: .bottom) {
-            Keycap(text: model.bindings[.dialClick]?.text, compact: true).offset(y: 20)
+            Keycap(text: model.padBinding(.dialClick)?.text).offset(y: 19)
         }
         .padding(.bottom, 16)
         .accessibilityLabel("Dial click")
-        .accessibilityValue(model.bindings[.dialClick]?.text.map(KeyLabel.symbols) ?? "unassigned")
+        .accessibilityValue(model.padBinding(.dialClick)?.text.map(KeyLabel.symbols) ?? "unassigned")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityRemoveTraits(isSelected ? [] : .isSelected)
     }
 }
 
@@ -267,15 +287,18 @@ struct Knurl: View {
 
 struct Keycap: View {
     let text: String?
-    var compact = false
 
     var body: some View {
-        Text(text.map(KeyLabel.symbols) ?? "—")
-            .font(.system(size: compact ? 10.5 : 15, weight: .semibold, design: .monospaced))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, compact ? 6 : 10)
-            .padding(.vertical, compact ? 2 : 6)
-            .background(RoundedRectangle(cornerRadius: compact ? 5 : 7, style: .continuous).fill(.quaternary))
+        Text(text.map(ShortcutKeycaps.compact) ?? "None")
+            .font(.system(.callout, design: .monospaced, weight: .medium))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(.primary.opacity(0.075), in: RoundedRectangle(cornerRadius: 5))
+            .accessibilityHidden(true)
     }
 }
 
@@ -285,22 +308,25 @@ struct PresetBar: View {
     @State private var pending: Preset?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Preset").foregroundStyle(.secondary)
-                Menu(model.preset.flatMap(Presets.named)?.title ?? "Custom") {
-                    ForEach(Presets.all) { preset in
-                        Button(preset.title) { pending = preset }
-                    }
+        HStack(spacing: 8) {
+            Text("Preset")
+            Menu(model.preset.flatMap(Presets.named)?.title ?? "Custom") {
+                ForEach(Presets.all) { preset in
+                    Button(preset.title + "…") { pending = preset }
                 }
-                .fixedSize()
-                .disabled(model.installingPreset || !model.connected || model.ulanziRunning)
-                Spacer()
-                if model.installingPreset { ProgressView().controlSize(.small) }
             }
-            if let progress = model.presetProgress {
-                Text(progress).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            .fixedSize()
+            .disabled(!model.canWrite)
+            .help("Choose a preset for all six controls")
+            .accessibilityLabel("Pad preset")
+            .accessibilityValue(model.preset.flatMap(Presets.named)?.title ?? "Custom")
+            Spacer()
+            Picker("Finish", selection: $model.finish) {
+                ForEach(ControlCenterModel.Finish.allCases, id: \.self) { Text($0.title).tag($0) }
             }
+            .pickerStyle(.menu)
+            .fixedSize()
+            .help("Change the drawing’s finish")
         }
         .confirmationDialog(
             "Apply the \(pending?.title ?? "") preset?",
@@ -310,62 +336,9 @@ struct PresetBar: View {
             Button("Apply to Device") { model.applyPreset(preset) }
             Button("Cancel", role: .cancel) {}
         } message: { preset in
-            Text(preset.summary + "\n\nWrites all six keys to the VibeKey and replaces their actions. Your current config is kept as config.json.bak.")
+            Text(preset.summary + "\n\nThis writes all six pad shortcuts and replaces their Mac actions. " +
+                 "VibeKey saves your current settings in config.json.bak.")
         }
-    }
-}
-
-struct FooterText: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text)
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct StatusFooter: View {
-    @Bindable var model: ControlCenterModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label {
-                    Text(model.connected ? "Connected" : "VibeKey not connected — plug it in")
-                        .help("Press a control on the VibeKey to select it here")
-                } icon: {
-                    Circle().fill(model.connected ? Palette.mint : .secondary).frame(width: 8, height: 8)
-                }
-                Spacer()
-                if model.connected, let battery = model.battery {
-                    Label(battery.text, systemImage: battery.symbolName)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("Battery \(battery.text)")
-                }
-                Picker("Finish", selection: $model.finish) {
-                    ForEach(ControlCenterModel.Finish.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .fixedSize()
-                .help("Device finish")
-            }
-            if model.ulanziRunning {
-                HStack(alignment: .firstTextBaseline) {
-                    Label("Ulanzi Studio is running and overrides bindings.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Spacer()
-                    Button("Quit It") { model.quitUlanziStudio() }
-                        .controlSize(.small)
-                }
-            }
-        }
-        .font(.callout)
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -384,11 +357,12 @@ final class ControlCenterWindowController {
         if window == nil {
             let controller = NSHostingController(rootView: ControlCenterView(model: model))
             let window = NSWindow(contentViewController: controller)
-            window.title = "VibeKey"
-            window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
-            window.titlebarAppearsTransparent = true
+            window.title = "Customize VibeKey"
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.isReleasedWhenClosed = false
-            window.setContentSize(NSSize(width: 960, height: 720))
+            window.contentMinSize = ControlCenterView.minimumSize
+            window.contentMaxSize = ControlCenterView.maximumSize
+            window.setContentSize(ControlCenterView.initialSize)
             window.center()
             self.window = window
         }

@@ -3,33 +3,12 @@ import SwiftUI
 import VibeKeyCore
 
 extension DeviceControl {
-    var symbol: String {
+    var heading: String {
         switch self {
-        case .mic: "mic.fill"
-        case .check: "checkmark"
-        case .cancel: "xmark"
-        case .dialClick: "smallcircle.filled.circle"
-        case .dialRight: "arrow.clockwise"
-        case .dialLeft: "arrow.counterclockwise"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .check: Palette.mint
-        case .cancel: Palette.coral
-        default: .primary
-        }
-    }
-
-    var role: String {
-        switch self {
-        case .mic: "Key below the dial"
-        case .check: "Key below the mic key"
-        case .cancel: "Bottom key"
-        case .dialClick: "Press the dial"
-        case .dialRight: "Turn the dial clockwise, one step"
-        case .dialLeft: "Turn the dial counter-clockwise, one step"
+        case .mic, .check, .cancel: "\(title) button"
+        case .dialClick: "Dial press"
+        case .dialRight: "Turn dial right"
+        case .dialLeft: "Turn dial left"
         }
     }
 }
@@ -47,244 +26,176 @@ extension VibeKeyCore.Gesture {
 
 struct InspectorView: View {
     @Bindable var model: ControlCenterModel
+    private var control: DeviceControl { model.selected }
 
     var body: some View {
-        let control = model.selected
-        Form {
-            Section {
-                HStack(spacing: 12) {
-                    Image(systemName: control.symbol)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(control.tint)
-                        .frame(width: 40, height: 40)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.quaternary))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(control.title).font(.title2.weight(.semibold))
-                        Text(control.role).foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack {
+                    Text(control.heading)
+                        .font(.title.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button("Open Config") { NSWorkspace.shared.open(configURL) }
+                        .help("Open config.json in its default editor")
+                }
+                if let error = model.configError {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                }
+                if let progress = model.presetProgress {
+                    HStack {
+                        if model.installingPreset { ProgressView().controlSize(.small) }
+                        Text(progress)
+                        Spacer()
+                        if !model.installingPreset {
+                            Button("Dismiss") { model.presetProgress = nil }
+                        }
                     }
                 }
-                .padding(.vertical, 4)
+                MacActions(model: model, control: control)
+                    .disabled(model.busy || model.recording != nil)
+                Divider()
+                PadShortcut(model: model, control: control)
             }
+            .frame(maxWidth: 620, alignment: .leading)
+            .padding(26)
+            .frame(maxWidth: .infinity)
+        }
+        .sheet(item: $model.actionDraft) { draft in
+            ControlActionEditor(model: model, draft: draft)
+        }
+    }
+}
 
-            Section {
-                SendsRow(model: model, control: control)
-            } header: {
-                Text("Device sends")
-            } footer: {
-                FooterText(control == .mic
-                    ? "Stored on the VibeKey. This chord also reaches every app, " +
-                        "which is how your dictation app's push-to-talk sees it."
-                    : "Stored on the VibeKey. Keys that type nothing on their own (F13–F20) reach only VibeKey.")
+private struct MacActions: View {
+    let model: ControlCenterModel
+    let control: DeviceControl
+    private var held: Bool { model.holdsKeystroke(control) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Mac actions").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if control.gestures.count > 1 && !held {
+                    Button(control == .mic ? "Set Up Push to Talk…" : "Hold a Shortcut…") {
+                        model.edit(.hold, for: control, gesture: .tap)
+                    }
+                        .help("Keep a push-to-talk key down until you release \(control.title)")
+                }
             }
-
-            Section {
+            if model.actionsPaused {
+                Label("Actions are paused. Uncheck Pause Key Actions in the menu bar to resume.",
+                      systemImage: "pause.circle")
+            }
+            VStack(spacing: 0) {
                 ForEach(model.gestures(for: control), id: \.self) { gesture in
+                    if gesture != .tap { Divider() }
                     GestureRow(model: model, control: control, gesture: gesture)
                 }
-            } header: {
-                Text("VibeKey does")
-            } footer: {
-                FooterText(model.holdsKeystroke(control)
-                    ? "The shortcut goes down when you press \(control.title) and up when you release it. " +
-                        "It uses the whole press, so double-tap and hold are off."
-                    : "Agent actions answer Claude Code and Codex command prompts in Rex. " +
-                        "Any other prompt, like folder trust, is brought to the front, never answered blind.")
             }
-
-            Section {
-                Button("Open config.json") { NSWorkspace.shared.open(configURL) }
-                    .buttonStyle(.link)
-            }
-
-            if let error = model.configError {
-                Section {
-                    Label(error, systemImage: "exclamationmark.octagon.fill").foregroundStyle(.red)
-                }
-            }
+            .padding(.horizontal, 14)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)))
+            Text(help).foregroundStyle(Color.editorDetail).fixedSize(horizontal: false, vertical: true)
         }
-        .formStyle(.grouped)
+    }
+
+    private var help: String {
+        if held {
+            return "The shortcut stays down while you press \(control.title). " +
+                "Choose No Action to set up separate gestures again."
+        }
+        if model.actions[control]?.values.contains(where: { if case .agent = $0 { true } else { false } }) == true {
+            return "VibeKey answers command prompts in Rex. It brings other prompts to the front for you to review."
+        }
+        if control == .mic && model.actions[control]?.isEmpty != false {
+            return "If your dictation app already uses the pad shortcut, leave these actions off."
+        }
+        return "These actions run on this Mac while VibeKey is open."
     }
 }
 
-struct SendsRow: View {
-    @Bindable var model: ControlCenterModel
-    let control: DeviceControl
-
-    var body: some View {
-        let state = model.writeStates[control] ?? .idle
-        let draft = model.draft(for: control)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                KeyRecorder(model: model, target: .binding(control), text: draft)
-                PresetMenu { model.drafts[control] = $0; model.writeStates[control] = .idle }
-                Spacer()
-                Button(state == .writing ? "Writing…" : "Write to Device") { model.write(control) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(state == .writing || draft.isEmpty || model.ulanziRunning || !model.connected)
-                    .keyboardShortcut(.defaultAction)
-            }
-            Toggle("Keep config.json in sync", isOn: $model.syncConfig)
-            switch state {
-            case .idle, .writing:
-                EmptyView()
-            case let .done(message):
-                Label(message, systemImage: "checkmark.circle.fill").foregroundStyle(Palette.mint)
-            case let .failed(message):
-                Label(message, systemImage: "xmark.octagon.fill").foregroundStyle(.red)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-}
-
-/// Click, then press a key combination. Esc cancels.
-struct KeyRecorder: View {
-    @Bindable var model: ControlCenterModel
-    let target: ControlCenterModel.RecordingTarget
-    let text: String
-
-    var body: some View {
-        let isRecording = model.recording == target
-        Button {
-            isRecording ? model.stopRecording() : model.startRecording(target)
-        } label: {
-            Group {
-                if isRecording {
-                    Text(model.liveModifiers.isEmpty ? "Press keys…" : KeyLabel.symbols(modifierText + "+…"))
-                        .foregroundStyle(Color.accentColor)
-                } else {
-                    Text(text.isEmpty ? "Click to record" : KeyLabel.symbols(text))
-                        .foregroundStyle(text.isEmpty ? .secondary : .primary)
-                }
-            }
-            .font(.system(size: 15, weight: .semibold, design: .monospaced))
-            .frame(minWidth: 150)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.background))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(isRecording ? Color.accentColor : Color.secondary.opacity(0.3),
-                                  lineWidth: isRecording ? 2 : 1)
-            }
-        }
-        .buttonStyle(.plain)
-        .help(isRecording ? "Press a key combination, or Esc to cancel" : "Click, then press keys")
-        .accessibilityLabel(isRecording ? "Recording keys" : "Key binding \(text)")
-    }
-
-    private var modifierText: String {
-        var parts: [String] = []
-        if model.liveModifiers.contains(.function) { parts.append("fn") }
-        if model.liveModifiers.contains(.control) { parts.append("ctrl") }
-        if model.liveModifiers.contains(.option) { parts.append("option") }
-        if model.liveModifiers.contains(.shift) { parts.append("shift") }
-        if model.liveModifiers.contains(.command) { parts.append("cmd") }
-        return parts.joined(separator: "+")
-    }
-}
-
-/// Keys that can't be recorded (Esc) and the inert F-keys, one click away.
-struct PresetMenu: View {
-    let choose: (String) -> Void
-
-    var body: some View {
-        Menu {
-            Section("Inert keys") {
-                ForEach(13...20, id: \.self) { number in Button("F\(number)") { choose("f\(number)") } }
-            }
-            Section("Typing keys") {
-                Button("Return") { choose("return") }
-                Button("Escape") { choose("escape") }
-                Button("Space") { choose("space") }
-                Button("⌃⌥ Space (dictation)") { choose("ctrl+option+space") }
-            }
-        } label: {
-            Text("Common Keys")
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help("Common keys")
-    }
-}
-
-struct GestureRow: View {
-    @Bindable var model: ControlCenterModel
+private struct GestureRow: View {
+    let model: ControlCenterModel
     let control: DeviceControl
     let gesture: VibeKeyCore.Gesture
-    @State private var command = ""
-
-    private enum Choice: Hashable { case none, agent(AgentCommand), keystroke, holdKeystroke, shell }
+    private var action: Action? { model.actions[control]?[gesture] }
+    private var title: String { model.holdsKeystroke(control) ? "While pressed" : gesture.title(for: control) }
 
     var body: some View {
-        let action = model.actions[control]?[gesture]
-        VStack(alignment: .leading, spacing: 8) {
-            Picker(gesture.title(for: control),
-                   selection: Binding(get: { choice(action) }, set: { apply($0, current: action) })) {
-                Text("Nothing").tag(Choice.none)
-                Divider()
-                ForEach(AgentCommand.allCases, id: \.self) { Text($0.summary).tag(Choice.agent($0)) }
-                Divider()
-                Text("Press a shortcut…").tag(Choice.keystroke)
-                if gesture == .tap, control.gestures.count > 1 {
-                    Text("Hold a shortcut while pressed…").tag(Choice.holdKeystroke)
-                }
-                Text("Run a shell command…").tag(Choice.shell)
-            }
+        HStack(spacing: 10) {
+            Text(title).fixedSize()
+            Spacer(minLength: 0)
             switch action {
-            case let .keystroke(keystroke):
-                shortcutRow(keystroke, target: .keystroke(control, gesture))
-            case let .holdKeystroke(keystroke):
-                shortcutRow(keystroke, target: .holdKeystroke(control))
-            case let .shell(current):
-                TextField("Command", text: $command, prompt: Text("rex focus next --wrap"))
-                    .font(.system(.body, design: .monospaced))
-                    .onAppear { command = current }
-                    .onChange(of: current) { command = current }
-                    .onSubmit {
-                        if !command.isEmpty { model.setAction(.shell(command), for: control, gesture: gesture) }
+            case let .keystroke(key):
+                shortcutButton(key, kind: .shortcut)
+            case let .holdKeystroke(key):
+                shortcutButton(key, kind: .hold)
+            case let .shell(command):
+                Button { model.edit(.shell, for: control, gesture: gesture) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "terminal")
+                        Text(command).font(.system(.body, design: .monospaced))
+                            .lineLimit(1).truncationMode(.middle)
                     }
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.primary)
+                .accessibilityLabel("Edit command for \(title.lowercased())")
+                .accessibilityValue(command)
+                .help(command)
             default:
                 EmptyView()
             }
+            actionMenu
         }
+        .frame(minHeight: 44)
     }
 
-    private func shortcutRow(_ keystroke: Keystroke, target: ControlCenterModel.RecordingTarget) -> some View {
-        HStack {
-            Text("Shortcut").foregroundStyle(.secondary)
-            Spacer()
-            KeyRecorder(model: model, target: target,
-                        text: Keystroke.describe(keyCode: keystroke.keyCode, modifiers: keystroke.modifiers) ?? "")
+    private func shortcutButton(_ key: Keystroke, kind: ControlActionDraft.Kind) -> some View {
+        Button { model.edit(kind, for: control, gesture: gesture) } label: {
+            ShortcutKeycaps(text: key.spelling ?? "")
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Edit shortcut for \(title.lowercased())")
+        .accessibilityValue(key.spelling ?? "")
+        .help("Edit shortcut")
     }
 
-    private func choice(_ action: Action?) -> Choice {
-        switch action {
-        case .none: .none
-        case let .agent(command, _): .agent(command)
-        case .keystroke: .keystroke
-        case .holdKeystroke: .holdKeystroke
-        case .shell: .shell
+    private var actionMenu: some View {
+        Menu {
+            Button("No Action") { model.setAction(nil, for: control, gesture: gesture) }
+            Divider()
+            Button("Press a Shortcut…") { model.edit(.shortcut, for: control, gesture: gesture) }
+            if model.holdsKeystroke(control) {
+                Button("Edit Held Shortcut…") { model.edit(.hold, for: control, gesture: gesture) }
+            }
+            Button("Run a Shell Command…") { model.edit(.shell, for: control, gesture: gesture) }
+            Section(scope.map { "\(AgentApps.title($0)) in Rex" } ?? "Agents in Rex") {
+                ForEach(AgentCommand.allCases, id: \.self) { command in
+                    Button(command.summary) {
+                        model.setAction(.agent(command, app: scope), for: control, gesture: gesture)
+                    }
+                }
+            }
+        } label: {
+            switch action {
+            case let .agent(command, _): Text(command.summary)
+            case .none: Text("No Action").foregroundStyle(Color.editorDetail)
+            default: Text("Change")
+            }
         }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.visible)
+        .fixedSize()
+        .help(model.holdsKeystroke(control) ? "Change the held action" : "Choose an action for \(title.lowercased())")
+        .accessibilityLabel("\(title) action")
+        .accessibilityValue(action.map(ActionSummary.text) ?? "No Action")
     }
 
-    private func apply(_ choice: Choice, current: Action?) {
-        switch choice {
-        case .none: model.setAction(nil, for: control, gesture: gesture)
-        case let .agent(command):
-            // Keep the action's agent scope; new agent actions follow the applied preset's scope.
-            let app: String? = if case let .agent(_, app) = current { app } else { model.presetApp }
-            model.setAction(.agent(command, app: app), for: control, gesture: gesture)
-        case .keystroke:
-            if case .keystroke = current { return }
-            model.startRecording(.keystroke(control, gesture))
-        case .holdKeystroke:
-            if case .holdKeystroke = current { return }
-            model.startRecording(.holdKeystroke(control))
-        case .shell:
-            if case .shell = current { return }
-            model.setAction(.shell("rex focus next --wrap"), for: control, gesture: gesture)
-        }
+    private var scope: String? {
+        if case let .agent(_, app) = action { return app }
+        return model.presetApp
     }
 }

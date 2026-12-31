@@ -18,7 +18,9 @@ Options considered:
 
 Option 2. `BatteryMonitor` sends one fixed message, `01 01 02 01`, on connect and after a key press when the last reading is over five minutes old. Unanswered requests are at least five seconds apart. It also uses any status notice that arrives.
 
-There is no timer: a sleeping pad does not answer, and polling could keep it awake. Interface 2 stays listen-only. Messages that change the pad still go through `DeviceWriter`, on a user action.
+While the level is unknown, **Check Battery** can request the same reading after the user wakes the pad. It observes the same five-second limit. The button resets after a timeout without sending another request.
+
+VibeKey does not poll. A sleeping pad ignores the request and polling could keep it awake. Interface 2 stays listen-only. Messages that change the pad still go through `DeviceWriter`, on a user action.
 
 ## Consequences
 

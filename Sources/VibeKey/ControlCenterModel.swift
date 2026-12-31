@@ -2,7 +2,7 @@ import AppKit
 import Observation
 import VibeKeyCore
 
-/// State behind the control-center window. Config is the source of truth; the device mirrors it after a write.
+/// Config describes Mac actions. A confirmed write can put the connected pad ahead of config.json.
 @Observable @MainActor
 final class ControlCenterModel {
     enum WriteState: Equatable {
@@ -22,7 +22,7 @@ final class ControlCenterModel {
         case system, black, white
         var title: String {
             switch self {
-            case .system: "Match Appearance"
+            case .system: "Auto"
             case .black: "Black"
             case .white: "White"
             }
@@ -34,17 +34,37 @@ final class ControlCenterModel {
         didSet { UserDefaults.standard.set(finish.rawValue, forKey: "deviceFinish") }
     }
 
-    var selected: DeviceControl = .check
+    var selected: DeviceControl = .check {
+        didSet {
+            if oldValue != selected, case .binding = recording { stopRecording() }
+        }
+    }
+    var actionsPaused = false
+    var inputAvailable = true
     var pressed: Set<DeviceControl> = []
     /// Bumped on every dial detent so the ring can flash; sign gives the direction.
     var dialPulse = 0
     var dialDirection = 1
     var connected = false {
         // Keys held at unplug never report their release.
-        didSet { if !connected { pressed.removeAll() } }
+        didSet {
+            if !connected {
+                pressed.removeAll()
+                padOverrides.removeAll()
+                writeStates = writeStates.filter { $0.value == .writing }
+            }
+        }
     }
     /// Last reading from the pad; nil until it answers.
     var battery: BatteryStatus?
+    var readBattery: (() -> Bool)?
+    var statusText: String {
+        guard inputAvailable else { return "Allow Input Monitoring in System Settings and relaunch" }
+        var parts = [connected ? "Receiver connected" : "Receiver disconnected"]
+        if connected, let battery { parts.append("Battery \(battery.text)") }
+        if actionsPaused { parts.append("Actions paused") }
+        return parts.joined(separator: " · ")
+    }
     var ulanziRunning = false
     var syncConfig = true
     var configError: String?
@@ -61,15 +81,23 @@ final class ControlCenterModel {
     }
 
     var bindings: [DeviceControl: DeviceBinding] = [:]
+    var padOverrides: [DeviceControl: DeviceBinding] = [:]
     var actions: [DeviceControl: [Gesture: Action]] = [:]
     var drafts: [DeviceControl: String] = [:]
     var writeStates: [DeviceControl: WriteState] = [:]
+    var actionDraft: ControlActionDraft?
+
+    var busy: Bool { installingPreset || writeStates.values.contains(.writing) }
+    var canWrite: Bool {
+        inputAvailable && connected && !ulanziRunning && !busy && recording == nil && actionDraft == nil
+    }
 
     let dji: DJIMicController
     var recording: RecordingTarget?
     var liveModifiers = ModifierSet()
 
     private var monitor: Any?
+    private var resignObserver: NSObjectProtocol?
     private var fnTracker = FnTracker()
     private var backedUp = false
     private var workspaceObservers: [NSObjectProtocol] = []
@@ -109,11 +137,12 @@ final class ControlCenterModel {
                 actions[device] = control.actions
             }
             self.bindings = bindings
+            padOverrides = padOverrides.filter { bindings[$0.key] != $0.value }
             self.actions = actions
             preset = config.preset
             configError = nil
         } catch {
-            configError = "config.json can't be read: \(error). Fix it, or use Open Config."
+            configError = "Couldn’t read config.json. \(error)"
         }
     }
 
@@ -130,13 +159,22 @@ final class ControlCenterModel {
         onConfigChanged()
     }
 
-    func setAction(_ action: Action?, for control: DeviceControl, gesture: Gesture) {
+    @discardableResult
+    func setAction(_ action: Action?, for control: DeviceControl, gesture: Gesture) -> Bool {
         do {
             try save(ConfigEditor.setAction(json: Data(contentsOf: configURL), control: control.configName,
                                             gesture: gesture, action: action))
+            return true
         } catch {
-            configError = "Couldn't save the action: \(error)"
+            configError = "Couldn’t save the action. \(error)"
+            return false
         }
+    }
+
+    func updateConfig(_ control: DeviceControl, to binding: DeviceBinding) throws {
+        let outcome = try ConfigEditor.update(json: Data(contentsOf: configURL),
+                                              control: control.configName, binding: binding)
+        if outcome == .unchanged { loadConfig() } else { try save(outcome) }
     }
 
     func holdsKeystroke(_ control: DeviceControl) -> Bool {
@@ -150,6 +188,7 @@ final class ControlCenterModel {
     }
 
     func applyPreset(_ preset: Preset) {
+        guard canWrite else { return }
         installingPreset = true
         presetProgress = "Applying \(preset.title)…"
         Thread { [weak self] in
@@ -162,13 +201,14 @@ final class ControlCenterModel {
                     self.installingPreset = false
                     switch result {
                     case .success:
-                        self.presetProgress = "\(preset.title) applied — \(steps - 1) keys written, config updated"
+                        self.presetProgress = "Wrote \(steps - 1) keys and updated config.json."
                         self.drafts.removeAll()
                         self.writeStates.removeAll()
+                        self.padOverrides.removeAll()
                         self.loadConfig()
                         self.onConfigChanged()
                     case let .failure(error):
-                        self.presetProgress = "Preset not applied: \(error)"
+                        self.presetProgress = "Couldn’t finish applying the preset. \(error)"
                     }
                 }
             }
@@ -183,7 +223,8 @@ final class ControlCenterModel {
         if modifiers.contains(.shift) { bits |= 0x02 }
         if modifiers.contains(.option) { bits |= 0x04 }
         if modifiers.contains(.command) { bits |= 0x08 }
-        return bindings.first { $0.value == DeviceBinding(modifiers: bits, usage: usage) }?.key
+        let binding = DeviceBinding(modifiers: bits, usage: usage)
+        return DeviceControl.allCases.first { padBinding($0) == binding }
     }
 
     func handle(_ event: KeyEvent) {
@@ -192,10 +233,10 @@ final class ControlCenterModel {
         case (.dialLeft, .down), (.dialRight, .down):
             dialDirection = control == .dialRight ? 1 : -1
             dialPulse += 1
-            selected = control
+            if actionDraft == nil { selected = control }
         case (_, .down):
             pressed.insert(control)
-            selected = control
+            if actionDraft == nil { selected = control }
         case (_, .up):
             pressed.remove(control)
         }
@@ -207,15 +248,24 @@ extension ControlCenterModel {
     // MARK: Recording
 
     func draft(for control: DeviceControl) -> String {
-        drafts[control] ?? bindings[control]?.text ?? ""
+        drafts[control] ?? padBinding(control)?.text ?? ""
     }
 
     func startRecording(_ target: RecordingTarget) {
         stopRecording()
         if dji.enabled { dji.stop() }
+        if case let .binding(control) = target, !busy { writeStates[control] = .idle }
         recording = target
         liveModifiers = []
         fnTracker = FnTracker()
+        // A local monitor covers every window, including the DJI window and edit sheets.
+        if let owner = NSApp?.keyWindow {
+            resignObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification, object: owner, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.stopRecording() }
+            }
+        }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             let isFlags = event.type == .flagsChanged, keyCode = event.keyCode, flags = event.modifierFlags
             let consumed = MainActor.assumeIsolated { self?.recorded(isFlags: isFlags, keyCode: keyCode, flags: flags) ?? false }
@@ -224,6 +274,8 @@ extension ControlCenterModel {
     }
 
     func stopRecording() {
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        resignObserver = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         recording = nil
@@ -250,7 +302,7 @@ extension ControlCenterModel {
             }
             modifiers.insert(.function)
         }
-        // Esc alone cancels; bind Escape from the presets menu.
+        // Esc alone cancels. Choose Escape under Common Keys or type its name in the action editor.
         if keyCode == 53, modifiers.isEmpty {
             stopRecording()
             return true
@@ -271,7 +323,7 @@ extension ControlCenterModel {
     private func refuseFn() {
         switch recording {
         case let .binding(control):
-            writeStates[control] = .failed("The VibeKey can't store Fn. Record it under VibeKey does instead.")
+            writeStates[control] = .failed("The pad can’t store Fn. Add it under Mac actions.")
         case .djiShortcut:
             dji.refuseFn()
         default: return
@@ -285,12 +337,8 @@ extension ControlCenterModel {
         case let .binding(control):
             drafts[control] = text
             writeStates[control] = .idle
-        case let .keystroke(control, gesture):
-            if let keystroke = try? Keystroke(parse: text) { setAction(.keystroke(keystroke), for: control, gesture: gesture) }
-        case let .holdKeystroke(control):
-            if let keystroke = try? Keystroke(parse: text) {
-                setAction(.holdKeystroke(keystroke), for: control, gesture: .tap)
-            }
+        case .keystroke, .holdKeystroke:
+            if actionDraft?.target == target { actionDraft?.text = text }
         case let .djiShortcut(gesture):
             dji.setShortcut(text, for: gesture)
         }
@@ -321,42 +369,4 @@ extension ControlCenterModel {
             .forEach { $0.terminate() }
     }
 
-    func write(_ control: DeviceControl) {
-        let text = draft(for: control)
-        let binding: DeviceBinding
-        do {
-            binding = try DeviceBinding(parse: text)
-        } catch {
-            writeStates[control] = .failed("\(error)")
-            return
-        }
-        writeStates[control] = .writing
-        // DeviceWriter waits for acknowledgements on its own thread's run loop.
-        Thread { [weak self] in
-            let result: Result<Void, Error> = Result { _ = try DeviceWriter().bind(control, to: binding) }
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.finishWrite(control, binding: binding, text: text, result: result) }
-            }
-        }.start()
-    }
-
-    private func finishWrite(_ control: DeviceControl, binding: DeviceBinding, text: String, result: Result<Void, Error>) {
-        switch result {
-        case let .failure(error):
-            writeStates[control] = .failed("\(error)")
-        case .success:
-            var message = "Device now sends \(KeyLabel.symbols(text))"
-            if syncConfig {
-                do {
-                    let outcome = try ConfigEditor.update(json: Data(contentsOf: configURL), control: control.configName, binding: binding)
-                    try save(outcome)
-                    message += outcome == .unchanged ? " · config already matched" : " · config updated"
-                } catch {
-                    message += " · config not updated: \(error)"
-                }
-            }
-            drafts[control] = nil
-            writeStates[control] = .done(message)
-        }
-    }
 }
