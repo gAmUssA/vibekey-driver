@@ -66,6 +66,7 @@ main() {
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     make_icon_resources "$root" "$app/Contents/Resources"
+    cp "$root/THIRD_PARTY_NOTICES.txt" "$app/Contents/Resources/"
     cp "$root/.build/release/VibeKey" "$app/Contents/MacOS/VibeKey"
     cat >"$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -78,8 +79,10 @@ main() {
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.6.0</string>
-    <key>CFBundleVersion</key><string>6</string>
+    <key>CFBundleShortVersionString</key><string>0.7.0</string>
+    <key>CFBundleVersion</key><string>7</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>VibeKey listens for the Link button on your paired DJI Mic 2 to trigger your dictation shortcut.</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
 </dict>

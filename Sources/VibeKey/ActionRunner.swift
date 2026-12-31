@@ -56,17 +56,26 @@ enum ActionRunner {
     }
 
     /// Needs Accessibility permission; without it macOS drops the events silently.
-    private static func post(_ keystroke: Keystroke) {
+    @discardableResult
+    static func post(_ keystroke: Keystroke) -> Bool {
+        guard let events = keyboardEvents(for: keystroke) else { return false }
+        for event in events { event.post(tap: .cghidEventTap) }
+        return true
+    }
+
+    static func keyboardEvents(for keystroke: Keystroke) -> [CGEvent]? {
         var flags = CGEventFlags()
         if keystroke.modifiers.contains(.control) { flags.insert(.maskControl) }
         if keystroke.modifiers.contains(.shift) { flags.insert(.maskShift) }
         if keystroke.modifiers.contains(.option) { flags.insert(.maskAlternate) }
         if keystroke.modifiers.contains(.command) { flags.insert(.maskCommand) }
         let source = CGEventSource(stateID: .hidSystemState)
-        for isDown in [true, false] {
-            let event = CGEvent(keyboardEventSource: source, virtualKey: keystroke.keyCode, keyDown: isDown)
-            event?.flags = flags
-            event?.post(tap: .cghidEventTap)
+        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keystroke.keyCode, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keystroke.keyCode, keyDown: false) else {
+            return nil
         }
+        keyDown.flags = flags
+        keyUp.flags = flags
+        return [keyDown, keyUp]
     }
 }

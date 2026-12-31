@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0 — 2026-12-30
+
+- **DJI Mic…** maps the transmitter’s Link button to a configurable dictation shortcut for Mic Mini and Mic 3 USB receivers and a paired Mic 2 over Bluetooth.
+- Test taps before enabling shortcuts on each connection. The [DJI input design](docs/adr/0003-dji-mic-shortcuts.md) keeps the existing audio setup and Ulanzi bindings intact.
+
 ## 0.6.0 — 2026-12-16
 
 - Presets for Claude Code, Codex, and both: one click (or `VibeKey --preset`) writes the device keys and all actions

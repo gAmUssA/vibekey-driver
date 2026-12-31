@@ -71,3 +71,35 @@ Factory bindings are as found on the test device, which had been configured once
 
 Ulanzi Studio's key picker maps F13–F17 onto the PC block: F13 `0x46`, F14 `0x47`, F15 `0x48`, F16 `0x49` (Insert), F17 `0x4a` (**Home**).
 Real HID F13–F24 are `0x68`–`0x73`; `VibeKey --bind` writes those.
+
+## DJI Mic button inputs
+
+The following observations come from the cited projects. The VibeKey implementation still needs physical confirmation on each receiver and firmware. None of these inputs use the Ulanzi protocol.
+
+### Mic Mini and Mic 3 USB
+
+Match USB vendor `2CA3` and Consumer Control (primary page `0C`, usage `01`). The Mini family uses product `4011`. The Mic 3 family uses `4015`, or `4115` in four-channel mode. [Other receivers share those IDs](https://miccontrol.app/blog/dji-receivers-same-usb-id/), so the ID selects candidates only.
+
+[Mic Mini observations](https://github.com/conchoecia/dji-mic-button/tree/6ed75a34631b824fc75b72968fe173159e19f025#findings) identify report 6 and usage `E9`. A [first-generation receiver](https://github.com/Misakago/dji-vibe-mic/issues/6#issuecomment-8224085715) released after just 1 ms. [dji-vibe-mic](https://github.com/Misakago/dji-vibe-mic/blob/e4f17745f0c67981e78f5be4d13a6c59db6fd8d4/Sources/MenuApp/USB.swift) and its [Mic 3 fork](https://github.com/JosssphZhou/dji-vibe-mic/blob/19999a68efb7a3e627e7ffb2cd94dfa71f75ffc3/Sources/App/Receiver.swift) use the union of volume increment and decrement.
+
+| Consumer page | Usage | Value | Interpretation |
+|---|---|---|---|
+| `0C` | `E9` or `EA` | `01` | Down while either usage is active |
+| `0C` | `E9` or `EA` | `00` | Release when both are clear |
+
+These are IOKit element values. [DJIMicTests](Tests/VibeKeyCoreTests/DJIMicTests.swift) exercises them directly. A complete press shorter than 700 ms counts once. The receiver does not identify the individual transmitter in this event.
+
+### Mic 2 Bluetooth
+
+Use a connected, paired Mic 2 with exactly one standard Serial Port service (UUID `1101`) advertising RFCOMM channel 10. VibeKey opens it for passive reports. It never requests battery state or enters a device test mode.
+
+The [Mic 2 SPP notes](https://github.com/conradwhitmore/DJI-Mic-Bridge/blob/71d5ab88043ef87fb64f71b503ad8e1de511adeb/docs/PROTOCOL.md) and [MicDock status parser](https://github.com/ruanbyte/MicDock/blob/ba0aaaa130745d1bce1ca1b08d2dd720f8ac7990/Sources/MicDeskAudio/MicTwoStatus.swift) describe the following formats. Offsets start at zero.
+
+- `AA 00 N`, then `N` bytes of DUML and `A5`. With `AA 14 N`, skip five 125-byte blocks before DUML. Check `55 77 05` at block offsets 6–8 and `00` at 124. Only the second form allows `N = 0`.
+- A Link status is a 58-byte DUML frame. It begins `55 3A 04`, includes source `3A` and destination `02` at offsets 4–5, a little-endian sequence at 6–7, and `00 02 FF` at 8–10. Require the rising edge of bit `08` at offset 20. Recording and noise cancellation changes never qualify.
+- Check CRC-8 at offset 3 over the first three bytes (initial `77`, reflected polynomial `8C`). Check the final little-endian CRC-16 over all preceding DUML bytes (initial `3692`, reflected polynomial `8408`).
+- A first report establishes a baseline. Ignore duplicate or backward sequences, allowing wraparound. Require a new baseline after corruption or a gap over three seconds. Expire incomplete packets after 200 ms. The first fragment dates a tap for the test-to-live boundary.
+
+[DJIMic2StreamTests](Tests/VibeKeyCoreTests/DJIMic2StreamTests.swift) includes literal [Mic 2 sideband captures](https://github.com/motaiyun/DjiMic/blob/3e8f3020a08dcef46013b4768c3c3020f4c756b9/Tests/DjiMicCoreTests/DjiMicCoreTests.swift) that must be rejected and a [published DUML checksum example](https://github.com/ShadowBitBasher/DJI-Mic-Control/blob/9ba76880807a71d4eaba74c785dbee186a98f43b/PROTOCOL.md). Tests also exercise the Link fields separately. Offline interoperability checks used [MicDock’s synthetic encoder](https://github.com/ruanbyte/MicDock/blob/ba0aaaa130745d1bce1ca1b08d2dd720f8ac7990/Tests/MicDeskAudioTests/MicTwoStatusTests.swift). A complete captured Mic 2 Link status is still missing. Keep any future fixture limited to the control frame, excluding audio and device identifiers.
+
+Both inputs drop events at least 200 ms old and suppress taps within 400 ms of the last release. These thresholds and the 700 ms hold limit are VibeKey choices. See [ADR 0003](docs/adr/0003-dji-mic-shortcuts.md) and [third-party notices](THIRD_PARTY_NOTICES.txt).
