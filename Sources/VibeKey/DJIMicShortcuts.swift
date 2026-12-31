@@ -7,78 +7,120 @@ struct DJIMicShortcuts: View {
     private var profile: DJIMicProfile { mic.profile }
 
     var body: some View {
-        Form {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
                 DJIMicProfilePicker(model: model)
-                Picker("Button mode", selection: Binding(get: { profile.mode }, set: { mode in
-                    model.stopRecording()
-                    mic.editProfiles { $0.setMode(mode) }
-                })) {
-                    ForEach(DJIMicMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                VStack(alignment: .leading, spacing: 9) {
+                    Picker("Button mode", selection: Binding(get: { profile.mode }, set: { mode in
+                        model.stopRecording()
+                        mic.editProfiles { $0.setMode(mode) }
+                    })) {
+                        ForEach(DJIMicMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    detail(explanation)
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .padding(.vertical, 1)
-            } footer: {
-                FooterText(explanation).font(.callout).foregroundStyle(.secondary)
-            }
-            Section {
-                ForEach(profile.actions, id: \.self) { action in
-                    DJIMicShortcutRow(model: model, gesture: action)
-                }
-            } footer: {
-                FooterText("Click keys to record. Use the arrow for presets or to type a shortcut.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            if profile.mode == .multiTap && !profile.hasMultipleTaps {
-                Section {
-                    LabeledContent("Double tap to undo, triple tap to redo") {
-                        Button("Assign Both") {
-                            model.stopRecording()
-                            mic.editProfiles {
-                                $0.set("cmd+z", for: .double)
-                                $0.set("shift+cmd+z", for: .triple)
-                            }
-                        }
+
+                VStack(alignment: .leading, spacing: 0) {
+                    if profile.mode != .dictationOnly {
+                        Text("Link button").font(.headline).padding(.bottom, 4)
+                    }
+                    ForEach(profile.actions, id: \.self) { action in
+                        if action != profile.actions.first { Divider() }
+                        DJIMicShortcutRow(model: model, gesture: action)
+                    }
+                    if let message = mic.message, !mic.linkFailed, mic.recoveryPane == nil,
+                       mic.ready || !mic.listening {
+                        Label(message, systemImage: "exclamationmark.triangle")
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if model.recording == nil && profile.mode != .dictationOnly {
+                        detail("Select an action to record keys. Open its menu to type a shortcut.")
                     }
                 }
-            }
-            if profile.mode == .timedSelector {
-                Section {
-                    Picker("Beat order", selection: setting(\.order)) {
-                        ForEach(DJIBeatOrder.allCases, id: \.self) { order in
-                            Text(order.actions.map(\.title).joined(separator: " → ")).tag(order)
-                        }
-                    }
-                    Picker("Beat length", selection: setting(\.pace)) {
-                        ForEach(DJISelectorPace.allCases, id: \.self) { pace in
-                            Text("\(String(describing: pace).capitalized) · \(pace.rawValue) ms").tag(pace)
-                        }
-                    }
-                    tintPicker
-                }
-            } else if profile.mode == .multiTap && mic.source == .miniUSB {
-                Section {
-                    Label("Rapid taps can switch the Mic Mini’s connection mode. Try Timed Selector if that happens.",
-                          systemImage: "exclamationmark.triangle")
-                        .fixedSize(horizontal: false, vertical: true)
+                if profile.mode == .timedSelector {
+                    Divider()
+                    timing
+                } else if profile.mode == .multiTap {
+                    multiTap
                 }
             }
+            .padding(.horizontal, 26)
+            .padding(.top, 6)
+            .padding(.bottom, 20)
         }
-        .formStyle(.grouped)
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private func detail(_ text: String) -> some View {
+        Text(text).font(.callout).foregroundStyle(Color.djiDetail)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var explanation: String {
         switch profile.mode {
         case .dictationOnly:
-            "Press Link once to start dictation and again to stop. Match the toggle shortcut in your dictation app."
+            "Press Link once to start dictation and again to stop."
         case .multiTap:
             profile.hasMultipleTaps
-                ? "Tap about half a second apart. VibeKey waits 0.8 seconds for the next tap."
-                : "Only single tap is assigned. Choose the extra shortcuts below."
+                ? "Tap about half a second apart. VibeKey waits 0.8 seconds for another tap."
+                : "Only single tap has a shortcut. Add the others below."
         case .timedSelector:
-            "Press Link to open, then again to choose. Wait to cancel. " +
+            "Press Link to start, then again to choose. " +
                 "Send presses \(KeyLabel.symbols(profile[.send])) in the active app."
+        }
+    }
+
+    @ViewBuilder private var multiTap: some View {
+        if !profile.hasMultipleTaps {
+            Button("Assign Undo and Redo") {
+                model.stopRecording()
+                mic.editProfiles {
+                    $0.set("cmd+z", for: .double)
+                    $0.set("shift+cmd+z", for: .triple)
+                }
+            }
+            .help("Double tap to undo and triple tap to redo")
+        }
+        if mic.source == .miniUSB {
+            detail("Rapid taps can switch the Mic Mini’s connection mode. Use Timed Selector if that happens.")
+        }
+    }
+
+    private var timing: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text("Beat order")
+                Spacer()
+                Picker("Beat order", selection: setting(\.order)) {
+                    ForEach(DJIBeatOrder.allCases, id: \.self) { order in
+                        Text(order.actions.map(\.title).joined(separator: " → ")).tag(order)
+                    }
+                }
+                .labelsHidden().fixedSize()
+            }
+            HStack {
+                Text("Beat length")
+                Spacer()
+                Picker("Beat length", selection: setting(\.pace)) {
+                    ForEach(DJISelectorPace.allCases, id: \.self) { pace in
+                        Text("\(String(describing: pace).capitalized) · \(pace.rawValue) ms").tag(pace)
+                    }
+                }
+                .labelsHidden().fixedSize()
+            }
+            HStack {
+                Text("Highlight")
+                Spacer()
+                Circle().fill(profile.selector.tint.color).frame(width: 12, height: 12)
+                    .accessibilityHidden(true)
+                Picker("Highlight color", selection: setting(\.tint)) {
+                    ForEach(DJISelectorTint.allCases, id: \.self) { tint in
+                        Text(tint == .system ? "System accent" : tint.rawValue.capitalized).tag(tint)
+                    }
+                }
+                .labelsHidden().fixedSize()
+            }
         }
     }
 
@@ -87,30 +129,6 @@ struct DJIMicShortcuts: View {
             model.stopRecording()
             mic.editProfiles { $0.configureSelector { $0[keyPath: key] = value } }
         })
-    }
-
-    private var tintPicker: some View {
-        LabeledContent("Highlight color") {
-            HStack(spacing: 10) {
-                ForEach(DJISelectorTint.allCases, id: \.self) { tint in
-                    let selected = profile.selector.tint == tint
-                    Button {
-                        setting(\.tint).wrappedValue = tint
-                    } label: {
-                        Circle().fill(tint.color).frame(width: 21, height: 21)
-                            .overlay {
-                                if selected {
-                                    Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white)
-                                }
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(tint.rawValue.capitalized)
-                    .accessibilityAddTraits(selected ? [.isSelected] : [])
-                    .help(tint == .system ? "System accent color" : tint.rawValue.capitalized)
-                }
-            }
-        }
     }
 }
 
@@ -123,8 +141,10 @@ struct DJIMicProfilePicker: View {
     @State private var name = ""
 
     var body: some View {
-        HStack {
-            Picker("\(mic.source.modelName) profile", selection: Binding(get: { mic.profile.name }, set: { choice in
+        HStack(spacing: 8) {
+            Text("\(mic.source.modelName) profile").font(.headline).fixedSize()
+            Spacer(minLength: 0)
+            Picker("Profile", selection: Binding(get: { mic.profile.name }, set: { choice in
                 model.stopRecording()
                 mic.editProfiles { $0.select(choice) }
             })) {
@@ -132,6 +152,9 @@ struct DJIMicProfilePicker: View {
                     Text(profile.name).tag(profile.name)
                 }
             }
+            .labelsHidden().lineLimit(1)
+            .frame(maxWidth: 230)
+            .help(mic.profile.name)
             Menu {
                 Button("Duplicate Profile…") { editName(duplicate: true) }
                 Button("Rename Profile…") { editName(duplicate: false) }
@@ -143,6 +166,8 @@ struct DJIMicProfilePicker: View {
                 .disabled(mic.profiles.items.count == 1)
             } label: {
                 Image(systemName: "ellipsis.circle")
+                    .accessibilityLabel("Manage profiles")
+                    .frame(width: 24, height: 24)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -161,7 +186,7 @@ struct DJIMicProfilePicker: View {
             }
             .disabled(!mic.profiles.canUseName(name))
         } message: {
-            Text("Choose a unique name up to 40 characters for this \(mic.source.modelName) profile.")
+            Text("Choose a unique name for this \(mic.source.modelName) profile, up to 40 characters.")
         }
         .alert("Delete “\(mic.profile.name)”?", isPresented: $deleting) {
             Button("Cancel", role: .cancel) {}
@@ -174,129 +199,7 @@ struct DJIMicProfilePicker: View {
     private func editName(duplicate: Bool) {
         model.stopRecording()
         duplicating = duplicate
-        name = duplicate ? "\(mic.profile.name) copy" : mic.profile.name
+        name = duplicate ? "\(mic.profile.name.prefix(35)) copy" : mic.profile.name
         naming = true
-    }
-}
-
-struct DJIMicShortcutRow: View {
-    let model: ControlCenterModel
-    let gesture: DJIAction
-    private var mic: DJIMicController { model.dji }
-    private var shortcut: String { mic.profile[gesture] }
-    private var title: String { mic.profile.title(for: gesture) }
-    @State private var typing = false
-    @State private var draft = ""
-
-    var body: some View {
-        let recording = model.recording == .djiShortcut(gesture)
-        HStack(spacing: 10) {
-            Image(systemName: gesture.symbol(in: mic.profile.mode))
-                .foregroundStyle(.secondary)
-                .frame(width: 18)
-                .accessibilityHidden(true)
-            if mic.profile.mode == .timedSelector, let index = mic.profile.actions.firstIndex(of: gesture) {
-                Text("Beat \(index + 1)").foregroundStyle(.secondary)
-            }
-            Text(title).fontWeight(.medium)
-            Spacer(minLength: 4)
-            Button {
-                if recording { model.stopRecording() } else { model.startRecording(.djiShortcut(gesture)) }
-            } label: {
-                if recording {
-                    Text("Press keys…").foregroundStyle(Color.accentColor)
-                } else {
-                    DJIKeycaps(text: shortcut)
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Record \(title.lowercased()) shortcut")
-            .accessibilityValue(recording ? "Recording keys" : shortcut.isEmpty ? "No action" : shortcut)
-            .help(recording ? "Press keys or Esc to cancel" : "Record a shortcut")
-            presets.popover(isPresented: $typing, arrowEdge: .bottom) { shortcutEditor }
-        }
-        .frame(minHeight: 24)
-        .disabled(mic.enabled)
-    }
-
-    private var presets: some View {
-        Menu {
-            Button("Type Shortcut…") {
-                model.stopRecording()
-                draft = shortcut
-                typing = true
-            }
-            if gesture == .send { Button("↩  Return") { set("return") } }
-            if gesture.optional {
-                Button("No Action") { set("") }
-                Divider()
-            }
-            Button("⌃⌥ Space   Dictation") { set(DJIMicProfile.defaultShortcut) }
-            Button("⌃⌥ D") { set("ctrl+option+d") }
-            Button("⌘ Z   Undo") { set("cmd+z") }
-            Button("⇧⌘ Z   Redo") { set("shift+cmd+z") }
-            Menu("Function Keys") {
-                ForEach(1...20, id: \.self) { number in
-                    Button("F\(number)") { set("f\(number)") }
-                }
-            }
-        } label: {
-            Image(systemName: "chevron.down.circle")
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Type a shortcut or choose a preset")
-        .accessibilityLabel("Options for \(title.lowercased())")
-    }
-
-    private func set(_ key: String) {
-        model.stopRecording()
-        mic.setShortcut(key, for: gesture)
-    }
-
-    private var shortcutEditor: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("\(title) shortcut").font(.headline)
-            TextField("ctrl+option+space", text: $draft)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Shortcut name")
-            Text(gesture == .send
-                 ? "Use return, a function key or a chord like cmd+return."
-                 : "Use Control, Option or Command with a key, or F1–F20. Try ctrl+option+d or f18.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                if gesture.optional {
-                    Button("Clear") { draft = "" }
-                } else {
-                    Button("Reset") { draft = defaultValue }
-                }
-                Spacer()
-                Button("Cancel") { typing = false }.keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    set(draft)
-                    typing = false
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!canSave)
-            }
-        }
-        .frame(width: 310)
-        .padding()
-    }
-
-    private var defaultValue: String {
-        switch gesture {
-        case .send: "return"
-        case .undo: "cmd+z"
-        default: DJIMicProfile.defaultShortcut
-        }
-    }
-
-    private var canSave: Bool {
-        if draft.isEmpty { return gesture.optional && !shortcut.isEmpty }
-        guard let normalized = DJIMicProfile.shortcut(draft, for: gesture) else { return false }
-        return normalized != shortcut
     }
 }

@@ -60,7 +60,7 @@ private struct DJISelectorHUD: View {
                 DJIActionStrip(profile: profile, phase: phase, beatEnd: beatEnd)
                 Text(instruction)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.djiDetail)
             }
         }
         .padding(12)

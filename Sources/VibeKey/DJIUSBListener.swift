@@ -26,7 +26,7 @@ final class DJIUSBListener: DJIMicInput {
 
     func start(_ receive: @escaping (DJIMicEvent) -> Void) {
         guard IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted else {
-            receive(.failed("Allow VibeKey in Privacy & Security → Input Monitoring, then relaunch."))
+            receive(.failed("Allow VibeKey in Input Monitoring, then reopen the app.", settings: .monitoring))
             return
         }
         let candidates = Self.receivers(for: source)
