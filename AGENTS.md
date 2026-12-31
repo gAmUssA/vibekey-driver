@@ -19,9 +19,9 @@ Guide for coding agents working on this repo. Humans: start with README.md.
 
 ## Rules for this repo
 
-- Never send anything to the device without the user's explicit OK for that write. `--bind` writes; reading and sniffing do not.
+- Never send anything to the device without the user's explicit OK for that write. `--bind` and presets write; sniffing and the app's battery request (ADR 0004) do not. Any other automatic message needs its own ADR.
 - Quit Ulanzi Studio before device work: while it runs it polls the device into app mode and re-pushes its own bindings.
-- Keep the menu-bar app listen-only on interface 2 (ADR 0001, amended by ADR 0002); device writes go through `--bind` only.
+- Keep the menu-bar app listen-only on interface 2 (ADR 0001, amended by ADR 0002); device writes go through `DeviceWriter` only, on a user action.
 - New protocol knowledge goes into `PROTOCOL.md` with a captured fixture and a test in `Tests/VibeKeyCoreTests`.
 - Agent actions answer only command prompts — Claude Code `msg` starting `approve `, Codex `app: codex` with no `id`; every other blocked prompt is focused, never answered blind. A new agent app needs a captured `program_status` fixture before it gets the same treatment.
 - Test fixtures are literal bytes captured from the device or Rex — never recomputed by the code under test.

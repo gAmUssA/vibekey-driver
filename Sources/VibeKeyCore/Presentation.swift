@@ -41,12 +41,13 @@ public enum KeyLabel {
         let parts = text.lowercased().split(separator: "+").map(String.init)
         guard let key = parts.last else { return text }
         let glyphs: [String: String] = ["ctrl": "⌃", "control": "⌃", "option": "⌥", "opt": "⌥", "alt": "⌥",
-                                        "shift": "⇧", "cmd": "⌘", "command": "⌘"]
+                                        "shift": "⇧", "fn": "fn", "globe": "fn", "cmd": "⌘", "command": "⌘"]
         let mods = parts.dropLast().compactMap { glyphs[$0] }.joined()
         let names: [String: String] = ["return": "Return", "enter": "Return", "escape": "Esc", "esc": "Esc",
                                        "space": "Space", "tab": "Tab", "delete": "Delete", "up": "↑", "down": "↓",
                                        "left": "←", "right": "→", "printscreen": "PrtSc",
-                                       "scrolllock": "ScrLk", "pause": "Pause", "insert": "Ins"]
+                                       "scrolllock": "ScrLk", "pause": "Pause", "insert": "Ins",
+                                       "fn": "fn", "globe": "fn"]
         let name = names[key] ?? key.uppercased()
         return mods.isEmpty ? name : mods + " " + name
     }
@@ -60,6 +61,8 @@ public enum ActionSummary {
             command.summary + (app.map { " (\(AgentApps.title($0)) only)" } ?? "")
         case let .keystroke(keystroke):
             "Press " + KeyLabel.symbols(Keystroke.describe(keyCode: keystroke.keyCode, modifiers: keystroke.modifiers) ?? "key")
+        case let .holdKeystroke(keystroke):
+            "Hold " + KeyLabel.symbols(Keystroke.describe(keyCode: keystroke.keyCode, modifiers: keystroke.modifiers) ?? "key")
         case let .shell(command): "Run \(command)"
         }
     }

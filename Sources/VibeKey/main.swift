@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import CoreAudio
 import os
 import VibeKeyCore
 
@@ -38,12 +39,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var tickTimer: Timer?
     private var pollTimer: Timer?
     private var statusItem: NSStatusItem!
+    private let battery = BatteryMonitor()
+    private var connected = false
+    /// Not remembered across launches, so a relaunched app always works.
+    private var paused = false
     private let menu = NSMenu()
     private let statusLine = NSMenuItem(title: "VibeKey: waiting for device", action: nil, keyEquivalent: "")
     private let lastLine = NSMenuItem(title: "Last: —", action: nil, keyEquivalent: "")
     private let waitingHeader = NSMenuItem(title: "No agents waiting", action: nil, keyEquivalent: "")
     private let djiItem = NSMenuItem(title: "DJI Mic…", action: #selector(showDJIMic), keyEquivalent: "")
     private let stopDJIItem = NSMenuItem(title: "Stop DJI Mic", action: #selector(stopDJIMic), keyEquivalent: "")
+    private let pauseItem = NSMenuItem(title: "Pause Key Actions", action: #selector(togglePause), keyEquivalent: "")
+    private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLoginItem), keyEquivalent: "")
+    private let microphoneItem = NSMenuItem(title: "Mac Microphone", action: nil, keyEquivalent: "")
     private var waitingItems: [NSMenuItem] = []
     private lazy var controlCenter = ControlCenterWindowController { [weak self] in self?.reloadConfig() }
     private lazy var djiWindow = DJIMicWindowController(model: controlCenter.model)
@@ -57,6 +65,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                      NSWorkspace.sessionDidResignActiveNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(
                 self, selector: #selector(stopDJIMic), name: name, object: nil)
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(releaseHeldKeys), name: name, object: nil)
         }
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(activeAppChanged),
@@ -66,10 +76,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         listener.onConnectionChange = { [weak self] connected in
             MainActor.assumeIsolated {
-                self?.statusLine.title = connected ? "VibeKey: connected" : "VibeKey: disconnected"
-                self?.controlCenter.model.connected = connected
+                guard let self else { return }
+                self.connected = connected
+                if !connected { self.releaseHeldKeys() }
+                self.controlCenter.model.connected = connected
+                self.showStatus()
             }
         }
+        battery.onChange = { [weak self] status in
+            self?.controlCenter.model.battery = status
+            self?.showStatus()
+        }
+        battery.start()
         if !listener.start() {
             statusLine.title = "No Input Monitoring access — grant it in System Settings, then relaunch"
         }
@@ -84,6 +102,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func activeAppChanged(_ sender: Notification) {
         controlCenter.model.dji.focusChanged()
+    }
+
+    private func showStatus() {
+        let state = !connected ? "disconnected" : paused ? "paused" : "connected"
+        let charge = connected ? controlCenter.model.battery.map { " · battery \($0.text)" } ?? "" : ""
+        statusLine.title = "VibeKey: \(state)\(charge)"
     }
 
     private func buildMenu() {
@@ -101,6 +125,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(djiItem)
         stopDJIItem.target = self
         menu.addItem(stopDJIItem)
+        microphoneItem.submenu = NSMenu()
+        menu.addItem(microphoneItem)
+        menu.addItem(.separator())
+        pauseItem.target = self
+        menu.addItem(pauseItem)
+        loginItem.target = self
+        menu.addItem(loginItem)
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Open Config", action: #selector(openConfig), keyEquivalent: "o").target = self
         menu.addItem(withTitle: "Reload Config", action: #selector(reloadConfig), keyEquivalent: "r").target = self
         menu.addItem(withTitle: "Grant Accessibility…", action: #selector(requestAccessibility), keyEquivalent: "")
@@ -117,7 +149,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try defaultConfig.write(to: configURL, atomically: true, encoding: .utf8)
             }
-            engine = Engine(config: try Config(json: Data(contentsOf: configURL)))
+            let config = try Config(json: Data(contentsOf: configURL))
+            releaseHeldKeys()
+            engine = Engine(config: config)
             lastLine.title = "Config loaded"
             controlCenter.model.loadConfig()
         } catch {
@@ -134,12 +168,64 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func stopDJIMic(_ sender: Any) { controlCenter.model.dji.stop() }
 
-    func applicationWillTerminate(_ notification: Notification) { stopDJIMic(notification) }
+    func applicationWillTerminate(_ notification: Notification) {
+        releaseHeldKeys()
+        stopDJIMic(notification)
+    }
+
+    /// Lets go of hold-to-talk keys when their release may never arrive.
+    @objc private func releaseHeldKeys() {
+        guard var engine else { return }
+        let releases = engine.reset()
+        self.engine = engine
+        run(releases)
+        scheduleTick()
+    }
+
+    @objc private func togglePause() {
+        paused.toggle()
+        releaseHeldKeys()
+        pauseItem.state = paused ? .on : .off
+        statusItem.button?.appearsDisabled = paused
+        showStatus()
+    }
+
+    @objc private func toggleLoginItem() {
+        do {
+            if let message = try LoginItem.toggle() { lastLine.title = message }
+        } catch {
+            lastLine.title = "Launch at login not changed: \(error.localizedDescription)"
+            log.error("login item: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    @objc private func selectMicrophone(_ sender: NSMenuItem) {
+        do {
+            try AudioInputs.select(AudioDeviceID(sender.tag))
+        } catch {
+            lastLine.title = "\(error)"
+        }
+    }
+
+    private func updateMicrophones() {
+        let current = AudioInputs.current()
+        let items = AudioInputs.all().map { input in
+            let item = NSMenuItem(title: AudioInputs.title(input.name), action: #selector(selectMicrophone(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = Int(input.id)
+            item.state = input.id == current ? .on : .off
+            return item
+        }
+        microphoneItem.submenu?.items = items.isEmpty
+            ? [NSMenuItem(title: "No microphone found", action: nil, keyEquivalent: "")] : items
+    }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         let dji = controlCenter.model.dji
         djiItem.state = dji.enabled ? .on : .off
         stopDJIItem.isHidden = !dji.listening
+        loginItem.state = LoginItem.menuState
+        updateMicrophones()
     }
 
     @objc private func requestAccessibility() {
@@ -184,7 +270,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let report = KeyboardReport(bytes: bytes) {
             liveDecoder.decode(report).forEach(controlCenter.model.handle)
         }
-        guard var engine else { return }
+        battery.refreshIfStale()
+        guard !paused, var engine else { return }
         let unmappedBefore = engine.unmappedPresses
         let firings = engine.handle(report: bytes, at: ProcessInfo.processInfo.systemUptime)
         self.engine = engine
@@ -222,7 +309,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func run(_ firings: [Firing]) {
         for firing in firings {
             lastLine.title = "Last: \(firing.control) \(firing.gesture.rawValue)"
-            ActionRunner.run(firing.action, rex: rex) { [weak self] outcome in
+            ActionRunner.run(firing.action, phase: firing.phase, rex: rex) { [weak self] outcome in
                 MainActor.assumeIsolated {
                     self?.lastLine.title = "Last: \(firing.control) \(firing.gesture.rawValue) — \(outcome)"
                     self?.pollAgents()

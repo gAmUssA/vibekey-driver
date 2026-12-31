@@ -333,11 +333,17 @@ struct StatusFooter: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label {
-                    Text(model.connected ? "Connected · press a control to jump to it" : "VibeKey not connected — plug it in")
+                    Text(model.connected ? "Connected" : "VibeKey not connected — plug it in")
+                        .help("Press a control on the VibeKey to select it here")
                 } icon: {
                     Circle().fill(model.connected ? Palette.mint : .secondary).frame(width: 8, height: 8)
                 }
                 Spacer()
+                if model.connected, let battery = model.battery {
+                    Label(battery.text, systemImage: battery.symbolName)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Battery \(battery.text)")
+                }
                 Picker("Finish", selection: $model.finish) {
                     ForEach(ControlCenterModel.Finish.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
@@ -397,13 +403,15 @@ struct InspectorView: View {
             }
 
             Section {
-                ForEach(control.gestures, id: \.self) { gesture in
+                ForEach(model.gestures(for: control), id: \.self) { gesture in
                     GestureRow(model: model, control: control, gesture: gesture)
                 }
             } header: {
                 Text("VibeKey does")
             } footer: {
-                FooterText("Agent actions answer Claude Code and Codex command prompts in Rex. Any other prompt, like folder trust, is brought to the front, never answered blind.")
+                FooterText(model.holdsKeystroke(control)
+                    ? "The shortcut goes down when you press \(control.title) and up when you release it. It uses the whole press, so double-tap and hold are off."
+                    : "Agent actions answer Claude Code and Codex command prompts in Rex. Any other prompt, like folder trust, is brought to the front, never answered blind.")
             }
 
             Section {
@@ -489,6 +497,7 @@ struct KeyRecorder: View {
 
     private var modifierText: String {
         var parts: [String] = []
+        if model.liveModifiers.contains(.function) { parts.append("fn") }
         if model.liveModifiers.contains(.control) { parts.append("ctrl") }
         if model.liveModifiers.contains(.option) { parts.append("option") }
         if model.liveModifiers.contains(.shift) { parts.append("shift") }
@@ -527,7 +536,7 @@ struct GestureRow: View {
     let gesture: VibeKeyCore.Gesture
     @State private var command = ""
 
-    private enum Choice: Hashable { case none, agent(AgentCommand), keystroke, shell }
+    private enum Choice: Hashable { case none, agent(AgentCommand), keystroke, holdKeystroke, shell }
 
     var body: some View {
         let action = model.actions[control]?[gesture]
@@ -538,16 +547,16 @@ struct GestureRow: View {
                 ForEach(AgentCommand.allCases, id: \.self) { Text($0.summary).tag(Choice.agent($0)) }
                 Divider()
                 Text("Press a shortcut…").tag(Choice.keystroke)
+                if gesture == .tap, control.gestures.count > 1 {
+                    Text("Hold a shortcut while pressed…").tag(Choice.holdKeystroke)
+                }
                 Text("Run a shell command…").tag(Choice.shell)
             }
             switch action {
             case let .keystroke(keystroke):
-                HStack {
-                    Text("Shortcut").foregroundStyle(.secondary)
-                    Spacer()
-                    KeyRecorder(model: model, target: .keystroke(control, gesture),
-                                text: Keystroke.describe(keyCode: keystroke.keyCode, modifiers: keystroke.modifiers) ?? "")
-                }
+                shortcutRow(keystroke, target: .keystroke(control, gesture))
+            case let .holdKeystroke(keystroke):
+                shortcutRow(keystroke, target: .holdKeystroke(control))
             case let .shell(current):
                 TextField("Command", text: $command, prompt: Text("rex focus next --wrap"))
                     .font(.system(.body, design: .monospaced))
@@ -560,11 +569,21 @@ struct GestureRow: View {
         }
     }
 
+    private func shortcutRow(_ keystroke: Keystroke, target: ControlCenterModel.RecordingTarget) -> some View {
+        HStack {
+            Text("Shortcut").foregroundStyle(.secondary)
+            Spacer()
+            KeyRecorder(model: model, target: target,
+                        text: Keystroke.describe(keyCode: keystroke.keyCode, modifiers: keystroke.modifiers) ?? "")
+        }
+    }
+
     private func choice(_ action: Action?) -> Choice {
         switch action {
         case .none: .none
         case let .agent(command, _): .agent(command)
         case .keystroke: .keystroke
+        case .holdKeystroke: .holdKeystroke
         case .shell: .shell
         }
     }
@@ -579,6 +598,9 @@ struct GestureRow: View {
         case .keystroke:
             if case .keystroke = current { return }
             model.startRecording(.keystroke(control, gesture))
+        case .holdKeystroke:
+            if case .holdKeystroke = current { return }
+            model.startRecording(.holdKeystroke(control))
         case .shell:
             if case .shell = current { return }
             model.setAction(.shell("rex focus next --wrap"), for: control, gesture: gesture)

@@ -28,6 +28,8 @@ public enum ConfigEditor {
             let before = (actions[gesture.rawValue] as? [String: String])
             let after = action.map(encode)
             if before == after { return false }
+            // Hold-to-talk owns the whole press, so it cannot share a control with other gestures.
+            if case .holdKeystroke = action { actions.removeAll() }
             actions[gesture.rawValue] = after
             control["actions"] = actions
             return true
@@ -41,6 +43,8 @@ public enum ConfigEditor {
             app.map { ["agent": command.rawValue, "app": $0] } ?? ["agent": command.rawValue]
         case let .keystroke(keystroke):
             ["keystroke": Keystroke.describe(keyCode: keystroke.keyCode, modifiers: keystroke.modifiers) ?? ""]
+        case let .holdKeystroke(keystroke):
+            ["holdKeystroke": Keystroke.describe(keyCode: keystroke.keyCode, modifiers: keystroke.modifiers) ?? ""]
         }
     }
 

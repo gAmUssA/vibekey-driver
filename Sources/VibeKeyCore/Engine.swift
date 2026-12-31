@@ -2,6 +2,15 @@ public struct Firing: Equatable, Sendable {
     public let control: String
     public let gesture: Gesture
     public let action: Action
+    /// Always `.down`, except for the release that ends a `holdKeystroke`.
+    public let phase: KeyEvent.Phase
+
+    public init(control: String, gesture: Gesture, action: Action, phase: KeyEvent.Phase = .down) {
+        self.control = control
+        self.gesture = gesture
+        self.action = action
+        self.phase = phase
+    }
 }
 
 /// Raw report bytes in, actions out. Pure: the caller supplies time and runs the actions.
@@ -9,6 +18,8 @@ public struct Engine: Sendable {
     private let controls: [Control]
     private var recognizers: [String: GestureRecognizer]
     private var decoder = ReportDecoder()
+    /// Hold-to-talk keys currently down, by control name.
+    private var held: [String: Firing] = [:]
 
     /// Last key-down no control matched — shown in the menu so new device assignments can be read off.
     public private(set) var lastUnmapped: KeyEvent?
@@ -41,9 +52,27 @@ public struct Engine: Sendable {
             let gestures = event.phase == .down
                 ? recognizers[control.name]!.press(at: time)
                 : recognizers[control.name]!.release(at: time)
-            firings += gestures.compactMap { fire(control, $0) }
+            for firing in gestures.compactMap({ fire(control, $0) }) {
+                if case .holdKeystroke = firing.action { held[control.name] = firing }
+                firings.append(firing)
+            }
+            if event.phase == .up, let firing = held.removeValue(forKey: control.name) {
+                firings.append(firing.released)
+            }
         }
         return firings
+    }
+
+    /// Forgets every press in progress and returns the releases for held keys.
+    /// Call it when reports stop arriving (unplug, pause, sleep, reload), or a key stays down system-wide.
+    public mutating func reset() -> [Firing] {
+        let releases = held.values.map(\.released).sorted { $0.control < $1.control }
+        held.removeAll()
+        decoder = ReportDecoder()
+        for (name, recognizer) in recognizers {
+            recognizers[name] = GestureRecognizer(enabled: recognizer.enabled, timing: recognizer.timing)
+        }
+        return releases
     }
 
     public mutating func tick(at time: Double) -> [Firing] {
@@ -55,4 +84,8 @@ public struct Engine: Sendable {
     private func fire(_ control: Control, _ gesture: Gesture) -> Firing? {
         control.actions[gesture].map { Firing(control: control.name, gesture: gesture, action: $0) }
     }
+}
+
+private extension Firing {
+    var released: Firing { Firing(control: control, gesture: gesture, action: action, phase: .up) }
 }

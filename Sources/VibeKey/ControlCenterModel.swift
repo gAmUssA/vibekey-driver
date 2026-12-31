@@ -14,6 +14,7 @@ final class ControlCenterModel {
     enum RecordingTarget: Equatable {
         case binding(DeviceControl)
         case keystroke(DeviceControl, Gesture)
+        case holdKeystroke(DeviceControl)
         case djiShortcut(DJIAction)
     }
 
@@ -39,6 +40,8 @@ final class ControlCenterModel {
     var dialPulse = 0
     var dialDirection = 1
     var connected = false
+    /// Last reading from the pad; nil until it answers.
+    var battery: BatteryStatus?
     var ulanziRunning = false
     var syncConfig = true
     var configError: String?
@@ -64,6 +67,7 @@ final class ControlCenterModel {
     var liveModifiers = ModifierSet()
 
     private var monitor: Any?
+    private var fn = FnTracker()
     private var backedUp = false
     private var workspaceObservers: [NSObjectProtocol] = []
     private let onConfigChanged: () -> Void
@@ -129,6 +133,16 @@ final class ControlCenterModel {
         }
     }
 
+    func holdsKeystroke(_ control: DeviceControl) -> Bool {
+        if case .holdKeystroke = actions[control]?[.tap] { return true }
+        return false
+    }
+
+    /// Gestures the control can still use; a held shortcut takes the whole press.
+    func gestures(for control: DeviceControl) -> [Gesture] {
+        holdsKeystroke(control) ? [.tap] : control.gestures
+    }
+
     func applyPreset(_ preset: Preset) {
         installingPreset = true
         presetProgress = "Applying \(preset.title)…"
@@ -192,6 +206,7 @@ final class ControlCenterModel {
         if dji.enabled { dji.stop() }
         recording = target
         liveModifiers = []
+        fn = FnTracker()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             let isFlags = event.type == .flagsChanged, keyCode = event.keyCode, flags = event.modifierFlags
             let consumed = MainActor.assumeIsolated { self?.recorded(isFlags: isFlags, keyCode: keyCode, flags: flags) ?? false }
@@ -208,30 +223,47 @@ final class ControlCenterModel {
 
     /// Returns true when the key event was consumed by the recorder.
     private func recorded(isFlags: Bool, keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
-        let modifiers = Self.modifiers(flags)
+        var modifiers = Self.modifiers(flags)
         if isFlags {
+            let fnAlone = fn.flagsChanged(keyCode: keyCode, fnFlag: flags.contains(.function))
+            if acceptsFn, fn.isDown { modifiers.insert(.function) }
             liveModifiers = modifiers
+            if acceptsFn, fnAlone { finishRecording("fn") }
             return true
         }
+        if fn.keyDown(keyCode), acceptsFn { modifiers.insert(.function) }
         // Esc alone cancels; bind Escape from the presets menu.
         if keyCode == 53, modifiers.isEmpty {
             stopRecording()
             return true
         }
-        guard let target = recording, let text = Keystroke.describe(keyCode: keyCode, modifiers: modifiers) else {
-            return true
+        guard let text = Keystroke.describe(keyCode: keyCode, modifiers: modifiers) else { return true }
+        finishRecording(text)
+        return true
+    }
+
+    /// Fn exists only as a synthesized key: the pad cannot store it, and DJI shortcuts keep their own rules.
+    private var acceptsFn: Bool {
+        switch recording {
+        case .keystroke, .holdKeystroke: true
+        default: false
         }
+    }
+
+    private func finishRecording(_ text: String) {
+        guard let target = recording else { return }
         switch target {
         case let .binding(control):
             drafts[control] = text
             writeStates[control] = .idle
         case let .keystroke(control, gesture):
             if let keystroke = try? Keystroke(parse: text) { setAction(.keystroke(keystroke), for: control, gesture: gesture) }
+        case let .holdKeystroke(control):
+            if let keystroke = try? Keystroke(parse: text) { setAction(.holdKeystroke(keystroke), for: control, gesture: .tap) }
         case let .djiShortcut(gesture):
             dji.setShortcut(text, for: gesture)
         }
         stopRecording()
-        return true
     }
 
     private static func modifiers(_ flags: NSEvent.ModifierFlags) -> ModifierSet {

@@ -1,6 +1,6 @@
 # 2. Write key bindings over the vendor protocol
 
-Status: accepted
+Status: accepted, amended by [ADR 0004](0004-read-battery-from-menu-bar-app.md) for battery reads
 
 Date: 2026-12-16
 

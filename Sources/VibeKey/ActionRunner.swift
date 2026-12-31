@@ -7,10 +7,11 @@ enum ActionRunner {
     private static let log = Logger(subsystem: "dev.vibekey", category: "action")
 
     /// Runs one action; `report` receives a short outcome line for the menu, on the main queue.
-    static func run(_ action: Action, rex: RexClient, report: @escaping @Sendable (String) -> Void) {
+    static func run(_ action: Action, phase: KeyEvent.Phase = .down, rex: RexClient, report: @escaping @Sendable (String) -> Void) {
         switch action {
         case let .shell(command): runShell(command)
         case let .keystroke(keystroke): post(keystroke)
+        case let .holdKeystroke(keystroke): post(keystroke, phase: phase)
         case let .agent(command, app): runAgent(command, app: app, rex: rex, report: report)
         }
     }
@@ -63,12 +64,20 @@ enum ActionRunner {
         return true
     }
 
+    /// Posts one edge of a held key; the caller must post the matching `.up`.
+    private static func post(_ keystroke: Keystroke, phase: KeyEvent.Phase) {
+        guard let events = keyboardEvents(for: keystroke) else { return }
+        events[phase == .down ? 0 : 1].post(tap: .cghidEventTap)
+    }
+
+    /// The key-down and key-up pair for a keystroke, in that order.
     static func keyboardEvents(for keystroke: Keystroke) -> [CGEvent]? {
         var flags = CGEventFlags()
         if keystroke.modifiers.contains(.control) { flags.insert(.maskControl) }
         if keystroke.modifiers.contains(.shift) { flags.insert(.maskShift) }
         if keystroke.modifiers.contains(.option) { flags.insert(.maskAlternate) }
         if keystroke.modifiers.contains(.command) { flags.insert(.maskCommand) }
+        if keystroke.modifiers.contains(.function) { flags.insert(.maskSecondaryFn) }
         let source = CGEventSource(stateID: .hidSystemState)
         guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keystroke.keyCode, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keystroke.keyCode, keyDown: false) else {
@@ -76,6 +85,13 @@ enum ActionRunner {
         }
         keyDown.flags = flags
         keyUp.flags = flags
+        if keystroke.keyCode == Keystroke.fnKeyCode {
+            // macOS reports modifier keys as flag changes, with the flag itself marking down or up.
+            keyDown.type = .flagsChanged
+            keyUp.type = .flagsChanged
+            keyDown.flags = flags.union(.maskSecondaryFn)
+            keyUp.flags = flags.subtracting(.maskSecondaryFn)
+        }
         return [keyDown, keyUp]
     }
 }

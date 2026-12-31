@@ -7,6 +7,8 @@ public struct ModifierSet: OptionSet, Hashable, Sendable {
     public static let shift = ModifierSet(rawValue: 1 << 1)
     public static let option = ModifierSet(rawValue: 1 << 2)
     public static let command = ModifierSet(rawValue: 1 << 3)
+    /// Fn / Globe. Only synthesized keystrokes carry it; the HID keyboard page has no Fn key.
+    public static let function = ModifierSet(rawValue: 1 << 4)
 
     /// Folds the HID boot-keyboard modifier byte (left bits 0–3, right bits 4–7) into one set.
     public init(hidByte: UInt8) {
