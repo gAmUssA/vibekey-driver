@@ -14,7 +14,8 @@ final class DJIMicWindowController: NSObject, NSWindowDelegate {
         window = NSWindow(contentViewController: NSHostingController(rootView: view))
         super.init()
         window.title = "DJI Mic"
-        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.setContentSize(DJIMicView.initialSize)
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
@@ -37,6 +38,10 @@ final class DJIMicWindowController: NSObject, NSWindowDelegate {
         if case .djiShortcut = model.recording { model.stopRecording() }
     }
 
+    func windowDidBecomeKey(_ notification: Notification) {
+        model.dji.refreshAccess()
+    }
+
     func windowWillClose(_ notification: Notification) {
         state.visible = false
         if !model.dji.enabled { model.dji.stop() }
@@ -49,9 +54,26 @@ final class DJIMicWindowState {
 
     var visible = false
     var tab = Tab.device
+
+    let readStatus: (DJIMicSource) -> DJIMicStatus
+    let openSettings: (DJISystemPane) -> Void
+    let test: (DJIMicController) -> Void
+
+    init(readStatus: @escaping (DJIMicSource) -> DJIMicStatus = { DJIMicStatus.read($0) },
+         openSettings: @escaping (DJISystemPane) -> Void = { $0.open() },
+         test: @escaping (DJIMicController) -> Void = { $0.startTesting() }) {
+        self.readStatus = readStatus
+        self.openSettings = openSettings
+        self.test = test
+    }
+}
+
+extension Color {
+    static var djiDetail: Color { Color(nsColor: .labelColor).opacity(0.76) }
 }
 
 struct DJIMicView: View {
+    static let initialSize = NSSize(width: 514, height: 548)
     let model: ControlCenterModel
     let state: DJIMicWindowState
     private var mic: DJIMicController { model.dji }
@@ -64,34 +86,25 @@ struct DJIMicView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .controlSize(.large)
-            .frame(width: 372)
-            .padding(.top, 18)
-            .padding(.bottom, 6)
+            .frame(maxWidth: 360)
+            .padding(.vertical, 16)
 
             Group {
                 switch state.tab {
                 case .device:
-                    DJIDeviceView(model: model, visible: state.visible) { switchTab(.shortcuts) }
+                    DJIDeviceView(model: model, state: state) { switchTab(.shortcuts) }
                 case .shortcuts:
                     DJIMicShortcuts(model: model)
                 case .practice:
-                    DJIPracticeView(mic: mic)
+                    DJIPracticeView(mic: mic, state: state)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if let message = mic.message {
-                Label(message, systemImage: mic.listening && !mic.ready ? "antenna.radiowaves.left.and.right"
-                      : "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 9)
-            }
             Divider()
-            controls.padding(16)
+            controls.padding(.horizontal, 20).frame(minHeight: 56)
         }
-        .frame(width: 514, height: 608)
+        .frame(minWidth: 468, idealWidth: Self.initialSize.width, maxWidth: 680,
+               minHeight: 470, idealHeight: Self.initialSize.height, maxHeight: 700)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -107,29 +120,27 @@ struct DJIMicView: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 7) {
-                Circle().fill(mic.enabled ? Color.green : mic.ready ? Color.accentColor : Color.secondary)
-                    .frame(width: 8, height: 8)
-                Text(status).lineLimit(2).monospacedDigit()
-            }
-            .accessibilityElement(children: .combine)
+        HStack(spacing: 10) {
+            Text(status)
+                .font(.callout).foregroundStyle(Color.djiDetail)
+                .monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(status)
             Spacer(minLength: 0)
             if mic.listening {
                 Button(mic.enabled ? "Stop Listening" : "Stop Test") { mic.stop() }
             }
-
             if state.tab == .shortcuts {
                 Button("Practice") { switchTab(.practice) }
                     .buttonStyle(.borderedProminent)
                     .disabled(model.recording != nil)
             } else if !mic.listening {
-                Button("Test Link Button") {
+                Button(mic.linkFailed ? "Retry Link Test" : "Test Link Button") {
                     switchTab(.practice)
-                    mic.startTesting()
+                    state.test(mic)
                 }
                 .buttonStyle(.borderedProminent)
-            } else if !mic.enabled {
+            } else if !mic.enabled && mic.ready {
                 Button("Enable Shortcuts") {
                     mic.enable()
                     if mic.enabled { state.tab = .device }
@@ -141,10 +152,15 @@ struct DJIMicView: View {
     }
 
     private var status: String {
-        if mic.enabled { return "Shortcuts on · \(mic.sentCount) sent" }
-        if !mic.listening { return state.tab == .practice ? "Preview only" : "Listening off" }
+        if mic.enabled { return mic.sentCount == 0 ? "Shortcuts on" : "Shortcuts on · \(mic.sentCount) sent" }
+        if model.recording != nil { return "Esc cancels recording" }
+        if !mic.listening {
+            if state.tab == .practice { return "Preview only · No keys sent" }
+            return state.tab == .shortcuts ? "Profiles save on this Mac" : "Shortcuts off"
+        }
         if !mic.ready { return "Connecting…" }
-        if mic.reusingTest && mic.testCount == 0 { return "Already tested" }
-        return "Test mode · \(mic.testCount) \(mic.testCount == 1 ? "press" : "presses")"
+        if mic.reusingTest && mic.testCount == 0 { return "Link already tested" }
+        if mic.testCount == 0 { return "Test mode · No keys sent" }
+        return "\(mic.testCount) \(mic.testCount == 1 ? "press" : "presses") · No keys sent"
     }
 }

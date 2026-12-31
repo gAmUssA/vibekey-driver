@@ -8,12 +8,30 @@ import VibeKeyCore
 /// A read-only inventory. Opening the settings window must not claim a receiver or open a radio channel.
 struct DJIMicStatus: Equatable {
     enum Access { case unknown, denied, allowed }
+    enum LinkStatus {
+        case needsAccess, absent, multiple, detected, audioInUse, connecting, listening, verified, failed
+    }
 
     var access: Access = .unknown
     var devices: Int?
     var accessibility = false
     var headset = false
     var battery: Int?
+
+    /// An OS connection alone tells us nothing about delivery of Link presses.
+    @MainActor
+    func linkStatus(for mic: DJIMicController) -> LinkStatus {
+        if mic.linkFailed { return .failed }
+        if mic.ready {
+            return mic.testCount > 0 || mic.reusingTest || mic.enabled ? .verified : .listening
+        }
+        if mic.listening { return .connecting }
+        guard access == .allowed, let devices else { return .needsAccess }
+        if devices == 0 { return .absent }
+        if devices > 1 { return .multiple }
+        if mic.source == .mic2Bluetooth && headset { return .audioInUse }
+        return .detected
+    }
 
     @MainActor
     static func read(_ source: DJIMicSource) -> Self {
@@ -96,8 +114,21 @@ enum DJISystemPane: String {
     case monitoring = "com.apple.preference.security?Privacy_ListenEvent"
     case accessibility = "com.apple.preference.security?Privacy_Accessibility"
 
+    var title: String {
+        switch self {
+        case .sound: "Sound Settings…"
+        case .bluetooth: "Bluetooth Settings…"
+        case .bluetoothPrivacy: "Bluetooth Access…"
+        case .monitoring: "Input Monitoring…"
+        case .accessibility: "Accessibility Settings…"
+        }
+    }
+
     @MainActor
     func open() {
+        if self == .accessibility && AXIsProcessTrustedWithOptions(
+            ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        ) { return }
         if let url = URL(string: "x-apple.systempreferences:" + rawValue) {
             NSWorkspace.shared.open(url)
         }

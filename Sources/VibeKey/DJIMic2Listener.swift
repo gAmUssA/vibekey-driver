@@ -49,11 +49,11 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
         switch permission.state {
         case .unknown, .resetting: return
         case .unauthorized:
-            receive?(.failed("Allow VibeKey in Privacy & Security → Bluetooth, then try again."))
+            receive?(.failed("Allow VibeKey to use Bluetooth, then retry the test.", settings: .bluetoothPrivacy))
         case .poweredOn:
             if channel == nil { connect() }
         default:
-            receive?(.failed("Turn on Bluetooth, connect the Mic 2 and try again."))
+            receive?(.failed("Turn on Bluetooth and connect Mic 2.", settings: .bluetooth))
         }
     }
 
@@ -66,12 +66,12 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
         let devices = Self.connectedDevices()
         guard devices.count == 1, let device = devices.first else {
             receive?(.failed(devices.isEmpty
-                ? "Connect the Mic 2 transmitter in Bluetooth settings, then try again."
-                : "Connect only one Mic 2 transmitter, then try again."))
+                ? "Connect the Mic 2 transmitter to this Mac."
+                : "Disconnect the other Mic 2 transmitters.", settings: .bluetooth))
             return
         }
         guard let port = serialPort(of: device) else {
-            receive?(.failed("No compatible Mic 2 serial service. Reconnect the transmitter and try again."))
+            receive?(.failed("Mic 2 has no compatible button service. Reconnect it.", settings: .bluetooth))
             return
         }
         let sink = Mic2ChannelSink { [weak self] event in self?.handle(event) }
@@ -82,7 +82,7 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
         let result = device.openRFCOMMChannelAsync(&pending, withChannelID: port, delegate: sink)
         channel = pending
         guard result == kIOReturnSuccess, pending != nil else {
-            receive?(.failed(Self.openFailure))
+            receive?(.failed(Self.openFailure, settings: .bluetooth))
             return
         }
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -102,8 +102,9 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
         return DJIMic2Stream.channel(standardPorts: ports)
     }
 
-    private static let openFailure = "Mic 2 button channel didn’t open. Disconnect and reconnect in Bluetooth settings."
-    private static let disconnected = "Mic 2 disconnected. Reconnect and test again."
+    static let openFailure = "If the light above Link is red, charge Mic 2 first. " +
+        "Disconnect and reconnect it in Bluetooth settings."
+    private static let disconnected = "Mic 2 disconnected. Reconnect the transmitter."
 
     private func checkConnection() {
         guard let connection, let channel else { return }
@@ -115,13 +116,16 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
     }
 
     private func timedOut(_ phase: DJIMic2Connection.Phase) {
-        let message = switch phase {
-        case .opening: Self.openFailure
-        case .waitingForData: "Mic 2 opened but sent no data. Close other mic apps and reconnect in Bluetooth settings."
-        case .waitingForReports: "No Link status. Choose a different sound input and output, then test again."
-        case .ready: "Mic 2 reports stopped. Check your audio input and output, then test again."
+        let event: DJIMicEvent = switch phase {
+        case .opening: .failed(Self.openFailure, settings: .bluetooth)
+        case .waitingForData:
+            .failed("Mic 2 sent no data. Close other mic apps and reconnect it.", settings: .bluetooth)
+        case .waitingForReports:
+            .failed("No Link signal. Choose a different sound input and output.", settings: .sound)
+        case .ready:
+            .failed("Mic 2 stopped sending button presses. Check your sound input and output.", settings: .sound)
         }
-        receive?(.failed(message))
+        receive?(event)
     }
 
     private func handle(_ event: Mic2ChannelSink.Event) {
@@ -130,13 +134,13 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
         case let .opened(time):
             guard phase == .opening else { return }
             connection?.opened(at: time)
-            receive?(.progress("Connected. Waiting for Mic 2 data…"))
+            receive?(.progress("Waiting for data from Mic 2…"))
         case let .receiving(time):
             guard phase != .ready else { return }
             connection?.receivedData(at: time)
-            receive?(.progress("Receiving Mic 2 data. Waiting for Link status…"))
+            receive?(.progress("Checking for a Link signal…"))
         case .closed:
-            receive?(.failed(phase == .opening ? Self.openFailure : Self.disconnected))
+            receive?(.failed(phase == .opening ? Self.openFailure : Self.disconnected, settings: .bluetooth))
         case let .report(time, taps):
             guard channel.isOpen() else { return receiveDisconnected() }
             guard connection?.report(at: time) == true else { return timedOut(phase) }
@@ -146,7 +150,7 @@ final class DJIMic2Listener: NSObject, DJIMicInput, CBCentralManagerDelegate {
     }
 
     private func receiveDisconnected() {
-        receive?(.failed(Self.disconnected))
+        receive?(.failed(Self.disconnected, settings: .bluetooth))
     }
 }
 

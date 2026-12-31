@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1 (2026-12-31)
+
+- Device distinguishes a Bluetooth or USB connection from a verified Link button. If a test fails, VibeKey offers relevant Mac settings and a retry.
+- The resizable DJI window shows larger keycaps, a dedicated dictation editor and a Link marker on the transmitter. Practice and the floating selector highlight the current action.
+- The shortcut editor opens with the saved key, preview and Save button in sync. Return and Save both validate the entry. Cancelling keeps the current shortcut.
+
 ## 0.9.0 — 2026-12-31
 
 - Set up DJI microphones in Device, edit per-mic profiles in Shortcuts and try the pictured transmitter in Practice without sending keys.
