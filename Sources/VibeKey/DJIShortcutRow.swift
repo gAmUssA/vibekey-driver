@@ -31,7 +31,7 @@ struct DJIMicShortcutRow: View {
                     if recording {
                         Text(modifierHint).font(.title2).frame(height: 44)
                     } else {
-                        DJIKeycaps(text: shortcut, large: true)
+                        ShortcutKeycaps(text: shortcut, large: true)
                     }
                     Text(recording ? "Press Esc to cancel" : "Click to record new keys")
                         .foregroundStyle(Color.djiDetail)
@@ -77,7 +77,7 @@ struct DJIMicShortcutRow: View {
                     } else if shortcut.isEmpty {
                         Text("Set shortcut…").foregroundStyle(Color.djiDetail)
                     } else {
-                        DJIKeycaps(text: shortcut)
+                        ShortcutKeycaps(text: shortcut)
                     }
                 }
                 .padding(.horizontal, 7)
@@ -222,7 +222,7 @@ private struct DJIShortcutEditor: View {
                 .focused($editing)
                 .onSubmit { submit() }
             if let preview = draft.preview {
-                DJIKeycaps(text: preview)
+                ShortcutKeycaps(text: preview)
             } else {
                 Text(hint).foregroundStyle(Color.djiDetail).fixedSize(horizontal: false, vertical: true)
             }

@@ -1,7 +1,8 @@
 import SwiftUI
 import VibeKeyCore
 
-struct DJIKeycaps: View {
+/// The pad and the DJI editor share a single keyboard legend.
+struct ShortcutKeycaps: View {
     let text: String
     var large = false
 
@@ -21,10 +22,10 @@ struct DJIKeycaps: View {
     private var caps: some View {
         HStack(spacing: 4) {
             if text.isEmpty {
-                Text("Unassigned").foregroundStyle(Color.djiDetail)
+                Text("Unassigned").foregroundStyle(Color.editorDetail)
             } else {
                 ForEach(Array(text.split(separator: "+").enumerated()), id: \.offset) { _, part in
-                    Text(cap(String(part)))
+                    Text(Self.cap(String(part)))
                         .font(.system(large ? .title2 : .body, design: .monospaced, weight: .medium))
                         .foregroundStyle(.primary)
                         .frame(minWidth: large ? 22 : 13, minHeight: large ? 40 : 23)
@@ -38,8 +39,13 @@ struct DJIKeycaps: View {
     }
 
     private var compactLabel: String {
+        Self.compact(text)
+    }
+
+    static func compact(_ text: String) -> String {
         let parts = text.split(separator: "+").map(String.init)
         guard let last = parts.last else { return "Unassigned" }
+        if parts.count == 1 { return cap(last) }
         return parts.dropLast().map(cap).joined() + " " + cap(last)
     }
 
@@ -48,29 +54,9 @@ struct DJIKeycaps: View {
         "forwarddelete": "⌦", "delete": "⌫", "home": "↖", "end": "↘", "pageup": "⇞", "pagedown": "⇟"
     ]
 
-    private func cap(_ part: String) -> String { Self.symbols[part] ?? KeyLabel.symbols(part) }
+    private static func cap(_ part: String) -> String { symbols[part] ?? KeyLabel.symbols(part) }
 }
 
-extension DJISelectorTint {
-    var color: Color {
-        switch self {
-        case .system: .accentColor
-        case .green: .green
-        case .orange: .orange
-        case .purple: .purple
-        case .pink: .pink
-        }
-    }
-}
-
-extension DJIAction {
-    func symbol(in mode: DJIMicMode) -> String {
-        switch self {
-        case .single: mode == .multiTap ? "1.circle" : "mic.fill"
-        case .double: "2.circle"
-        case .triple: "3.circle"
-        case .send: "paperplane.fill"
-        case .undo: "arrow.uturn.backward"
-        }
-    }
+extension Color {
+    static var editorDetail: Color { Color(nsColor: .labelColor).opacity(0.76) }
 }

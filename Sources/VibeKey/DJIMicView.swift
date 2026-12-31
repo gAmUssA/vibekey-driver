@@ -72,7 +72,7 @@ final class DJIMicWindowState {
 }
 
 extension Color {
-    static var djiDetail: Color { Color(nsColor: .labelColor).opacity(0.76) }
+    static var djiDetail: Color { .editorDetail }
 }
 
 struct DJIMicView: View {
