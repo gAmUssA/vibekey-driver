@@ -51,6 +51,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var liveDecoder = ReportDecoder()
 
     func applicationDidFinishLaunching(_: Notification) {
+        DJICoreAudio.shared.start()
         buildMenu()
         reloadConfig()
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
@@ -134,7 +135,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func stopDJIMic(_ sender: Any) { controlCenter.model.dji.stop() }
 
-    func applicationWillTerminate(_ notification: Notification) { stopDJIMic(notification) }
+    func applicationWillTerminate(_ notification: Notification) {
+        stopDJIMic(notification)
+        DJICoreAudio.shared.stop()
+    }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         let dji = controlCenter.model.dji

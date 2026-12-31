@@ -1,5 +1,4 @@
 import AppKit
-import CoreAudio
 import CoreBluetooth
 import IOBluetooth
 import IOKit.hid
@@ -9,7 +8,7 @@ import VibeKeyCore
 struct DJIMicStatus: Equatable {
     enum Access { case unknown, denied, allowed }
     enum LinkStatus {
-        case needsAccess, absent, multiple, detected, audioInUse, connecting, listening, verified, failed
+        case needsAccess, absent, multiple, detected, audioInUse, connecting, listening, verified, failed, paused
     }
 
     var access: Access = .unknown
@@ -22,6 +21,7 @@ struct DJIMicStatus: Equatable {
     @MainActor
     func linkStatus(for mic: DJIMicController) -> LinkStatus {
         if mic.linkFailed { return .failed }
+        if mic.paused { return .paused }
         if mic.ready {
             return mic.testCount > 0 || mic.reusingTest || mic.enabled ? .verified : .listening
         }
@@ -37,7 +37,8 @@ struct DJIMicStatus: Equatable {
     static func read(_ source: DJIMicSource) -> Self {
         var status = Self(accessibility: AXIsProcessTrusted())
         if source == .mic2Bluetooth {
-            status.headset = mic2IsAudioRoute()
+            DJIMicAudio.shared.refresh()
+            status.headset = DJIMicAudio.shared.routed
             switch CBManager.authorization {
             case .allowedAlways:
                 status.access = .allowed
@@ -86,25 +87,6 @@ struct DJIMicStatus: Equatable {
         return nil
     }
 
-    private static func mic2IsAudioRoute() -> Bool {
-        let selectors = [kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice,
-                         kAudioHardwarePropertyDefaultSystemOutputDevice]
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        return selectors.contains { selector in
-            var key = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
-                                                 mElement: kAudioObjectPropertyElementMain)
-            var device = AudioObjectID(0)
-            var size = UInt32(MemoryLayout.size(ofValue: device))
-            guard AudioObjectGetPropertyData(system, &key, 0, nil, &size, &device) == 0, device != 0 else {
-                return false
-            }
-            key.mSelector = kAudioObjectPropertyName
-            var value: Unmanaged<CFString>?
-            size = UInt32(MemoryLayout.size(ofValue: value))
-            guard AudioObjectGetPropertyData(device, &key, 0, nil, &size, &value) == 0, let value else { return false }
-            return DJIMic2Stream.matches(name: value.takeRetainedValue() as String)
-        }
-    }
 }
 
 enum DJISystemPane: String {

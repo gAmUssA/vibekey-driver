@@ -93,6 +93,10 @@ These are IOKit element values. [DJIMicTests](Tests/VibeKeyCoreTests/DJIMicTests
 
 Use a connected, paired Mic 2 with exactly one standard Serial Port service (UUID `1101`) advertising RFCOMM channel 10. VibeKey opens it for passive reports. It never requests battery state or enters a device test mode.
 
+**Channel lifetime.** In one hardware check, opening the channel during headset audio produced 172 control envelopes in 98 seconds with no 22-byte Link reports. Switching the Mac’s routes after opening did not recover that session. Opening after audio settled produced 57 accepted Link reports in the first 15 seconds. Explicitly closing the channel could interrupt the entire Bluetooth connection. A Link press with the channel left open did not reproduce that drop.
+
+Wait for the transmitter’s Core Audio endpoint, then five seconds of idle audio before opening. These are host checks. The transmitter still decides which physical taps to report. A report timeout on an open channel pauses shortcut delivery. See [connection tests](Tests/VibeKeyCoreTests/DJIMic2GateTests.swift) and [captured status fixtures](Tests/VibeKeyCoreTests/DJIMic2StreamTests.swift).
+
 The [Mic 2 SPP notes](https://github.com/conradwhitmore/DJI-Mic-Bridge/blob/71d5ab88043ef87fb64f71b503ad8e1de511adeb/docs/PROTOCOL.md) and [MicDock status parser](https://github.com/ruanbyte/MicDock/blob/ba0aaaa130745d1bce1ca1b08d2dd720f8ac7990/Sources/MicDeskAudio/MicTwoStatus.swift) describe the following formats. Offsets start at zero.
 
 - `AA 00 N`, then `N` bytes of DUML and `A5`. With `AA 14 N`, five 125-byte blocks precede DUML. Check `55 77 05` at block offsets 6–8 and `00` at 124. Only the second form allows `N = 0`.
