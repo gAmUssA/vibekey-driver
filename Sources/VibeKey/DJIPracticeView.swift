@@ -3,6 +3,7 @@ import VibeKeyCore
 
 struct DJIPracticeView: View {
     let mic: DJIMicController
+    let state: DJIMicWindowState
     private var profile: DJIMicProfile { mic.profile }
     private var gesture: DJIRecognizer { mic.gesture }
 
@@ -10,71 +11,89 @@ struct DJIPracticeView: View {
         VStack(spacing: 12) {
             Spacer(minLength: 0)
             DJIMicArtwork(mic: mic)
-                .frame(maxWidth: 296, maxHeight: 237)
-            VStack(spacing: 4) {
+                .frame(maxWidth: 302, maxHeight: 216)
+                .layoutPriority(-1)
+            VStack(spacing: 3) {
                 Text("DJI \(mic.source.modelName)").font(.title3.weight(.semibold))
                 Text("\(profile.name) · \(profile.mode.title)")
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .font(.callout).foregroundStyle(Color.djiDetail).lineLimit(1)
+                    .help(profile.name)
             }
             DJIActionStrip(profile: profile, phase: gesture.phase, result: gesture.result,
                            expectsStop: gesture.expectsStop, beatEnd: gesture.beatEnd)
-                .padding(.vertical, 4)
-            VStack(spacing: 5) {
-                Text(feedback).font(.headline).accessibilityAddTraits(.updatesFrequently)
-                Text(hint).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .multilineTextAlignment(.center)
-            .frame(minHeight: 55)
+            feedback
+                .multilineTextAlignment(.center)
+                .frame(minHeight: 50)
             Spacer(minLength: 0)
-            Label("Practice never sends keys.", systemImage: "keyboard")
-                .font(.callout).foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 22)
+        .padding(.bottom, 12)
     }
 
-    private var feedback: String {
-        let input = mic.showingPreview ? "Preview" : "Link"
-        if gesture.phase == .preparing { return "Get ready…" }
-        if case let .highlight(action) = gesture.phase { return "Press again for \(action.title)" }
-        if gesture.cancelled { return "Selection cancelled" }
-        if gesture.pendingTaps > 0 { return gesture.pendingTaps == 1 ? "One tap…" : "Two taps…" }
-        if let result = gesture.result {
-            let value = profile[result]
-            let keys = value.isEmpty ? "No action" : KeyLabel.symbols(value)
-            return "\(input) · \(profile.title(for: result)) → \(keys)"
+    @ViewBuilder private var feedback: some View {
+        if let message = mic.message, !mic.showingPreview || !mic.linkFailed {
+            VStack(spacing: 6) {
+                if mic.linkFailed {
+                    Label("Link unavailable", systemImage: "exclamationmark.triangle").font(.headline)
+                } else if !mic.ready && mic.listening {
+                    ProgressView().controlSize(.small)
+                }
+                Text(message).fixedSize(horizontal: false, vertical: true)
+                if let pane = mic.recoveryPane {
+                    Button(pane.title) { state.openSettings(pane) }
+                }
+            }
+        } else {
+            VStack(spacing: 5) {
+                Text(instruction).font(.headline)
+                Text(hint).font(.callout).foregroundStyle(Color.djiDetail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.updatesFrequently)
         }
-        if mic.canEnable { return "Link verified" }
-        return mic.ready ? "Press Link on the transmitter" : "Click the microphone to practice"
+    }
+
+    private var instruction: String {
+        let press = mic.showingPreview ? "Click" : "Press Link"
+        if gesture.phase == .preparing { return "Watch for the highlight" }
+        if case let .highlight(action) = gesture.phase { return "\(press) for \(action.title)" }
+        if gesture.cancelled { return "Selection cancelled" }
+        if gesture.pendingTaps > 0 { return gesture.pendingTaps == 1 ? "One tap" : "Two taps" }
+        if gesture.expectsStop { return "\(press) again to stop" }
+        if let result = gesture.result {
+            let source = mic.showingPreview ? "Preview" : "Transmitter"
+            if profile[result].isEmpty { return "No shortcut for \(result.title.lowercased())" }
+            return "\(source) · \(profile.title(for: result))"
+        }
+        if mic.canEnable { return "Press Link to test again" }
+        return mic.ready ? "Press Link on the transmitter" : "Click the mic to practice"
     }
 
     private var hint: String {
-        if gesture.phase == .preparing { return "Press again when your action lights up." }
+        if gesture.phase == .preparing { return "Choose the action while it’s highlighted." }
         if case let .highlight(action) = gesture.phase, let index = profile.actions.firstIndex(of: action) {
-            return "Beat \(index + 1) of \(profile.actions.count) · Wait to cancel."
-        }
-        if gesture.expectsStop {
-            return mic.showingPreview ? "Click to stop practice dictation." : "Press Link to stop practice dictation."
+            return "Beat \(index + 1) of \(profile.actions.count) · Wait to cancel"
         }
         if gesture.pending { return "Tap again within 0.8 seconds or wait." }
-        if mic.canEnable { return "Enable shortcuts when you’re ready to use them in other apps." }
-        if mic.showingPreview && mic.ready { return "Now use the physical Link button to verify your mic." }
+        if mic.canEnable { return "Enable shortcuts to use \(profile.name) in other apps." }
+        if mic.showingPreview && mic.ready { return "Use the transmitter to verify the physical button." }
+        if let result = gesture.result, profile[result].isEmpty { return "Assign one in Shortcuts." }
+        if gesture.expectsStop { return "This preview leaves your dictation app alone." }
         switch profile.mode {
         case .dictationOnly:
             return "One press starts dictation. The next stops it."
         case .multiTap:
             return profile.hasMultipleTaps
-                ? "Try one, two or three taps about half a second apart."
-                : "Only single tap is assigned. Add more in Shortcuts."
+                ? "Tap about half a second apart."
+                : "Only single tap has a shortcut. Add more in Shortcuts."
         case .timedSelector:
-            return "Press once to start, then again as your action lights up."
+            return "Choose an action with a second press, or wait to cancel."
         }
     }
 }
 
-/// Practice and the floating selector share the same layout, order, keycaps and highlight.
+/// Keep actions in the same positions in Practice and over the target app.
 struct DJIActionStrip: View {
     let profile: DJIMicProfile
     let phase: DJISelector.Phase?
@@ -83,42 +102,43 @@ struct DJIActionStrip: View {
     var beatEnd: TimeInterval?
 
     private var tint: Color { profile.mode == .timedSelector ? profile.selector.tint.color : .accentColor }
+    private var single: Bool { profile.mode == .dictationOnly }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             ForEach(profile.actions, id: \.self) { action in
                 let active = phase == .highlight(action) || (phase == nil && action == result)
                 let stop = expectsStop && action == .single
-                let title = stop ? "Press to stop" : profile.title(for: action)
-                VStack(spacing: 7) {
+                let layout = single ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 7))
+                layout {
                     Image(systemName: stop ? "stop.fill" : action.symbol(in: profile.mode))
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(active ? tint : .secondary)
-                        .frame(height: 18)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.djiDetail)
+                        .frame(height: 17)
                         .accessibilityHidden(true)
-                    Text(title).fontWeight(.semibold)
+                    Text(stop ? "Stop dictation" : profile.title(for: action))
+                        .fontWeight(active ? .bold : .medium)
                     DJIKeycaps(text: profile[action])
-                        .scaleToFitWidth()
                 }
-                .frame(maxWidth: profile.actions.count == 1 ? 190 : .infinity)
-                .padding(.vertical, 12)
-                .padding(.horizontal, 5)
-                .background(active ? tint.opacity(0.12) : Color.primary.opacity(0.035),
-                            in: RoundedRectangle(cornerRadius: 13))
+                .frame(maxWidth: single ? nil : .infinity)
+                .padding(.vertical, single ? 10 : 11)
+                .padding(.horizontal, single ? 18 : 5)
+                .background(active ? tint.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 13)
-                        .strokeBorder(active ? tint : Color.secondary.opacity(0.12), lineWidth: active ? 2 : 1)
+                    if active {
+                        RoundedRectangle(cornerRadius: 10).strokeBorder(tint, lineWidth: 2)
+                    }
                 }
                 .overlay(alignment: .bottom) {
                     if active, phase != nil, let beatEnd {
                         DJIBeatProgress(tint: tint, end: beatEnd, length: profile.selector.pace.seconds)
                             .padding(.horizontal, 14)
-                            .padding(.bottom, 5)
+                            .padding(.bottom, 4)
                     }
                 }
-                .opacity(expectsStop && !stop ? 0.45 : 1)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(active ? [.isSelected] : [])
+                .accessibilityHidden(expectsStop && !stop)
             }
         }
     }
@@ -140,15 +160,5 @@ private struct DJIBeatProgress: View {
             .frame(height: 3)
             .accessibilityHidden(true)
         }
-    }
-}
-
-private extension DJIKeycaps {
-    func scaleToFitWidth() -> some View {
-        ViewThatFits(in: .horizontal) {
-            fixedSize()
-            Text(KeyLabel.symbols(text)).lineLimit(1).minimumScaleFactor(0.65)
-        }
-        .frame(height: 21)
     }
 }

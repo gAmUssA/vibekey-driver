@@ -16,6 +16,7 @@ struct DJIMicControllerTests {
         func progress(_ text: String) { callback?(.progress(text)) }
         func ready() { callback?(.ready) }
         func disconnect() { callback?(.failed("Disconnected")) }
+        func fail(_ pane: DJISystemPane?) { callback?(.failed("No button reports", settings: pane)) }
         func tap(_ time: TimeInterval, began: TimeInterval? = nil) {
             callback?(.tap(DJITap(began: began ?? time, ended: time)))
         }

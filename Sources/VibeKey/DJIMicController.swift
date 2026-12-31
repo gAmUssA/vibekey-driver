@@ -7,7 +7,7 @@ enum DJIMicEvent {
     case progress(String)
     case ready
     case tap(DJITap)
-    case failed(String)
+    case failed(String, settings: DJISystemPane? = nil)
 }
 
 @MainActor
@@ -37,6 +37,8 @@ final class DJIMicController {
     private(set) var source: DJIMicSource
     private(set) var profiles: DJIMicProfiles
     private(set) var message: String?
+    private(set) var recoveryPane: DJISystemPane?
+    private(set) var linkFailed = false
     private(set) var sentCount = 0
     private(set) var tapPulse = 0
     @ObservationIgnored var selectorVisible: () -> Bool
@@ -100,7 +102,7 @@ final class DJIMicController {
         edit(&changed)
         guard changed != profiles else { return }
         let keepTesting = ready && !enabled
-        if keepTesting { message = nil }
+        if keepTesting { clearNotice() }
         if !keepTesting { stop() }
         do {
             try preferences.save(changed, for: source)
@@ -118,6 +120,7 @@ final class DJIMicController {
     func setShortcut(_ text: String, for gesture: DJIAction = .single) {
         guard (text.isEmpty && gesture.optional) || DJIMicProfile.shortcut(text, for: gesture) != nil else {
             if enabled { stop() }
+            clearNotice()
             message = "Use Control, Option or Command with a key, or use a function key."
             return
         }
@@ -168,6 +171,12 @@ final class DJIMicController {
         reusingTest = false
         session = nil
         sentCount = 0
+        clearNotice()
+    }
+
+    private func clearNotice() {
+        linkFailed = false
+        recoveryPane = nil
         message = nil
     }
 
@@ -189,19 +198,24 @@ final class DJIMicController {
         session?.pause(at: clock())
     }
 
+    func refreshAccess() {
+        if recoveryPane == .accessibility && trusted() { clearNotice() }
+    }
+
     func enable() {
         guard canEnable else { return }
         guard trusted() else {
             message = Self.accessMessage
+            recoveryPane = .accessibility
             return
         }
         cancelGestures()
         session?.enable(at: clock(), reusingTest: reusingTest)
         if enabled { verifiedDevice = input?.connectionID }
-        message = nil
+        clearNotice()
     }
 
-    private static let accessMessage = "Allow VibeKey in Accessibility on the Device tab, then try again."
+    private static let accessMessage = "Allow VibeKey in Accessibility to send shortcuts."
 
     private func handle(_ event: DJIMicEvent) {
         let now = clock()
@@ -211,8 +225,10 @@ final class DJIMicController {
             message = text
         case .ready:
             beginSession(at: now)
-        case let .failed(reason):
+        case let .failed(reason, pane):
             stop()
+            linkFailed = true
+            recoveryPane = pane
             message = reason
         case let .tap(tap):
             guard session?.receive(tap, now: now) != nil else { return }
@@ -253,6 +269,7 @@ final class DJIMicController {
         guard trusted() else {
             stop()
             message = Self.accessMessage
+            recoveryPane = .accessibility
             return
         }
         guard let key = try? Keystroke(parse: text), post(key) else {

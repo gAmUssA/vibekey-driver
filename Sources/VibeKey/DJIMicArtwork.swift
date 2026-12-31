@@ -39,6 +39,8 @@ struct DJIMicArtwork: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pressed = false
     @State private var hovering = false
+    @State private var pulse: Int?
+    @FocusState private var focused: Bool
 
     var body: some View {
         Button(action: mic.previewTap) {
@@ -48,12 +50,20 @@ struct DJIMicArtwork: View {
                 if let image = mic.source.artwork(pressed: pressed && !reduceMotion) {
                     Image(nsImage: image).resizable().scaledToFit()
                         .accessibilityHidden(true)
-                    Capsule()
-                        .fill(Color.accentColor.opacity(pressed ? 0.45 : 0.05))
-                        .strokeBorder(Color.accentColor, lineWidth: 2)
-                        .frame(width: 23, height: link.height * scale + 9)
-                        .position(x: link.center.x * scale, y: link.center.y * scale)
-                        .opacity(hovering || pressed ? 1 : 0)
+                    if hovering || focused || pressed || (mic.ready && mic.testCount == 0) {
+                        let left = mic.source == .miniUSB
+                        let center = CGPoint(x: link.center.x * scale, y: link.center.y * scale)
+                        Capsule()
+                            .fill(Color.accentColor.opacity(pressed ? 0.45 : 0.06))
+                            .strokeBorder(Color.accentColor, lineWidth: 2)
+                            .frame(width: 23, height: link.height * scale + 9)
+                            .position(center)
+                        Rectangle().fill(Color.accentColor)
+                            .frame(width: 23, height: 1.5)
+                            .position(x: center.x + (left ? -22 : 22), y: center.y)
+                        Text("Link").font(.callout.weight(.semibold))
+                            .position(x: center.x + (left ? -51 : 51), y: center.y)
+                    }
                 } else {
                     Image(systemName: "mic").font(.largeTitle)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -63,13 +73,18 @@ struct DJIMicArtwork: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focused($focused)
+        .overlay {
+            if focused { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, lineWidth: 2) }
+        }
         .disabled(!mic.canPreview)
         .onHover { hovering = $0 }
         .help("Simulate one Link press without sending a shortcut")
         .accessibilityLabel("Simulate a Link press on DJI \(mic.source.modelName)")
         .accessibilityHint("Practice sends no shortcuts")
-        .task(id: mic.tapPulse) {
-            guard mic.tapPulse > 0 else { return }
+        .onChange(of: mic.tapPulse) { _, value in pulse = value }
+        .task(id: pulse) {
+            guard pulse != nil else { return }
             pressed = true
             try? await Task.sleep(for: .milliseconds(170))
             if !Task.isCancelled { pressed = false }
