@@ -64,9 +64,13 @@ Choose **DJI Mic…** from VibeKey’s menu. You can try the pictured mic before
 
 **Mic 2 pairing** — Disconnect the transmitter from the camera or receiver. If the status light is green, hold Record for three seconds to switch to Bluetooth. Hold Link for two seconds until the light flashes blue quickly. Connect **DJI-MIC2-XXXXXX** in System Settings → Bluetooth. See [DJI’s pairing diagram, page 22](https://dl.djicdn.com/downloads/DJI_Mic_2/20240426/UM/DJI_Mic_2_User_Manual_V1.2_EN.pdf#page=22).
 
-**If Mic 2 shows Link unavailable**, check the indicators with the DJI logo facing you. Solid red on the right means low battery. Solid red on the left means the transmitter is recording. See [DJI’s LED diagram, pages 6 and 7](https://dl.djicdn.com/downloads/DJI_Mic_2/20240426/UM/DJI_Mic_2_User_Manual_V1.2_EN.pdf#page=6). After charging, choose **Bluetooth Settings…**, disconnect the transmitter and reconnect it. Wait for it to appear under Sound. macOS can switch input and output to Mic 2 after connecting or stopping a test. Choose other devices for both, then click **Retry Link Test**. Using Mic 2 for headset audio can interrupt button reports.
+**If Mic 2 shows Link unavailable**, check the indicators with the DJI logo facing you. Solid red on the right means low battery. Solid red on the left means the transmitter is recording. See [DJI’s LED diagram, pages 6 and 7](https://dl.djicdn.com/downloads/DJI_Mic_2/20240426/UM/DJI_Mic_2_User_Manual_V1.2_EN.pdf#page=6). After charging, choose **Bluetooth Settings…**, disconnect the transmitter and reconnect it. Wait for it to appear under Sound.
 
-**Audio and privacy** — USB button access is exclusive while listening to prevent system volume changes. You can select the USB receiver as your dictation input. VibeKey skips the Bluetooth voice payload without decoding, saving or forwarding it. It never changes audio settings or sends DJI control commands.
+**If Mac audio switches to Mic 2**, use **Restore Audio** on Device or Practice. Review the listed destinations first. VibeKey remembers the previous input, output and alert devices during this launch. It changes only routes still assigned to Mic 2 when you click. If you opened VibeKey after the switch or a previous device is missing, use **Sound Settings…** to choose other devices. Close any app still using Mic 2 for audio.
+
+**Testing Mic 2** takes a few seconds. VibeKey waits for five seconds of idle audio before it opens the button channel. Wait for **Press Link on the transmitter**, then press and release deliberately. Some very short taps never appear in the mic’s status reports. A paused test can continue once audio is free. If an open stream goes quiet, VibeKey cancels pending gestures and waits for reports with shortcuts off. If reports never return, stop the test and retry after checking Sound. Explicitly stopping or closing a test can make Mic 2 reconnect briefly and macOS can switch audio again.
+
+**Audio and privacy.** USB button access is exclusive while listening to prevent system volume changes. You can select the USB receiver as your dictation input. VibeKey skips the Bluetooth voice payload without decoding, saving or forwarding it. It sends no DJI control commands. Only **Restore Audio** changes the Mac’s sound defaults.
 
 These integrations use [community protocol observations](PROTOCOL.md#dji-mic-button-inputs). Firmware support varies. A successful physical test on your setup is the compatibility check.
 
@@ -199,6 +203,7 @@ CI uses a simulated shortcut sender. The Practice picture also works without a m
 4. Duplicate **Dictate & Edit**, change a key and test each tap count. Change the mode, then change it back and check the saved keys.
 5. In Timed Selector, choose Undo first. Verify the shortcut follows Undo. Use a blank document for live tests. Check the selector leaves focus alone, cancels on an app switch and dismisses on timeout.
 6. Disconnect, stop from the menu, sleep and relaunch. Check that none automatically sends a key. Confirm test reuse only for a previously enabled, unchanged device during one launch. Recheck the Mac’s audio routes after reconnecting.
+7. With VibeKey already open, connect Mic 2. If macOS selects it for sound, start a test. Confirm it stays paused past 13 seconds with no keys and no automatic route changes. Check the listed devices, click **Restore Audio** and verify only the affected routes change. Wait for the Link prompt. Check that idle time and a deliberate Link press leave Bluetooth connected.
 
 `tools/sniff.swift` is a read-only capture instrument used to write PROTOCOL.md; the app does not use it.
 

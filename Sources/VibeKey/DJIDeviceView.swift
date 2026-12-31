@@ -11,7 +11,7 @@ struct DJIDeviceView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: snapshot?.headset == true ? 12 : 18) {
                 HStack(spacing: 6) {
                     if let image = mic.source.artwork(pressed: false) {
                         Image(nsImage: image).resizable().scaledToFit()
@@ -39,7 +39,9 @@ struct DJIDeviceView: View {
                     Spacer(minLength: 0)
                 }
                 if let snapshot {
-                    if let message = mic.message {
+                    if mic.paused, let message = mic.message {
+                        DJIAudioRecoveryView(state: state, message: message)
+                    } else if let message = mic.message {
                         DJINotice(message: message, pane: recoveryPane, state: state)
                     } else {
                         guidance(snapshot.linkStatus(for: mic))
@@ -80,7 +82,7 @@ struct DJIDeviceView: View {
             switch link {
             case .verified:
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            case .failed, .multiple, .audioInUse:
+            case .failed, .multiple, .audioInUse, .paused:
                 Image(systemName: "exclamationmark.triangle").foregroundStyle(.primary)
             case .connecting:
                 ProgressView().controlSize(.small)
@@ -109,15 +111,14 @@ struct DJIDeviceView: View {
         case .multiple:
             Text("Connect only one \(mic.source.modelName) at a time.")
         case .audioInUse:
-            DJINotice(message: "Choose a different input and output to receive Link presses.",
-                      pane: .sound, state: state)
+            DJIAudioRecoveryView(state: state, message: "Choose a different input, output and alert device.")
         case .detected:
             Text("Test the transmitter’s Link button before enabling shortcuts.")
         case .listening:
             Text("Press Link on the transmitter to test your shortcut.")
         case .verified: Text(verifiedHint)
         case .needsAccess: Text(accessHint)
-        case .connecting, .failed:
+        case .connecting, .failed, .paused:
             EmptyView()
         }
     }
@@ -209,6 +210,7 @@ extension DJIMicStatus.LinkStatus {
         case .multiple: "More than one mic"
         case .detected: bluetooth ? "Bluetooth connected" : "USB receiver connected"
         case .audioInUse: "Mac audio uses Mic 2"
+        case .paused: "Link test paused"
         case .connecting: "Checking Link button"
         case .listening: "Waiting for a press"
         case .verified: "Link button verified"

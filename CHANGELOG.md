@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2 (2026-12-31)
+
+- Wait for Mic 2 headset audio to release before opening the Link button channel. If reports stop, pause shortcuts and keep the open channel intact.
+- Offer Restore Audio on Device and Practice when macOS switches to Mic 2. Check the previous input, output and alert devices before restoring only the affected routes.
+- Cancel pending gestures on signal loss. When reports return, VibeKey returns to test mode.
+
 ## 0.9.1 (2026-12-31)
 
 - Device distinguishes a Bluetooth or USB connection from a verified Link button. If a test fails, VibeKey offers relevant Mac settings and a retry.

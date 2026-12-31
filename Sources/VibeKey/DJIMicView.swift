@@ -58,13 +58,16 @@ final class DJIMicWindowState {
     let readStatus: (DJIMicSource) -> DJIMicStatus
     let openSettings: (DJISystemPane) -> Void
     let test: (DJIMicController) -> Void
+    let audio: DJIMicAudio
 
     init(readStatus: @escaping (DJIMicSource) -> DJIMicStatus = { DJIMicStatus.read($0) },
          openSettings: @escaping (DJISystemPane) -> Void = { $0.open() },
-         test: @escaping (DJIMicController) -> Void = { $0.startTesting() }) {
+         test: @escaping (DJIMicController) -> Void = { $0.startTesting() },
+         audio: DJIMicAudio = .shared) {
         self.readStatus = readStatus
         self.openSettings = openSettings
         self.test = test
+        self.audio = audio
     }
 }
 
@@ -158,6 +161,7 @@ struct DJIMicView: View {
             if state.tab == .practice { return "Preview only · No keys sent" }
             return state.tab == .shortcuts ? "Profiles save on this Mac" : "Shortcuts off"
         }
+        if mic.paused { return "Test paused · No keys sent" }
         if !mic.ready { return "Connecting…" }
         if mic.reusingTest && mic.testCount == 0 { return "Link already tested" }
         if mic.testCount == 0 { return "Test mode · No keys sent" }
