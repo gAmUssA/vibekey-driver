@@ -4,12 +4,16 @@ import Foundation
 public enum DJIMicSource: String, CaseIterable, Sendable {
     case miniUSB, mic3USB, mic2Bluetooth
 
-    public var title: String {
+    package var modelName: String {
         switch self {
-        case .miniUSB: "DJI Mic Mini · USB"
-        case .mic3USB: "DJI Mic 3 · USB"
-        case .mic2Bluetooth: "DJI Mic 2 · Bluetooth"
+        case .miniUSB: "Mic Mini"
+        case .mic3USB: "Mic 3"
+        case .mic2Bluetooth: "Mic 2"
         }
+    }
+
+    public var title: String {
+        "DJI \(modelName) · \(self == .mic2Bluetooth ? "Bluetooth" : "USB")"
     }
 
     public static let vendorID = 0x2CA3
@@ -70,11 +74,13 @@ public struct DJIMicSession: Sendable {
     public private(set) var testCount = 0
     public var isEnabled: Bool { enabledAt != nil }
     private let connectedAt: TimeInterval
+    private let minimumInterval: TimeInterval
     private var enabledAt: TimeInterval?
     private var lastTap: TimeInterval?
 
-    public init(connectedAt: TimeInterval) {
+    public init(connectedAt: TimeInterval, multipleTaps: Bool = false) {
         self.connectedAt = connectedAt
+        minimumInterval = multipleTaps ? 0.18 : 0.4
     }
 
     public mutating func enable(at time: TimeInterval) {
@@ -85,7 +91,7 @@ public struct DJIMicSession: Sendable {
     public mutating func receive(_ tap: DJITap, now: TimeInterval) -> Result? {
         guard tap.began >= connectedAt, tap.ended >= tap.began,
               DJITap.isFresh(tap.ended, at: now) else { return nil }
-        if let lastTap, tap.began < lastTap + 0.4 { return nil }
+        if let lastTap, tap.began < lastTap + minimumInterval { return nil }
         lastTap = tap.ended
         if let enabledAt {
             return tap.began > enabledAt ? .sendShortcut : nil

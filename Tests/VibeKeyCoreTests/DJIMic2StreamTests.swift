@@ -87,6 +87,25 @@ struct DJIMic2StreamTests {
         #expect(status.lastReport == 2)
     }
 
+    @Test func capturedLinkPulsesReachTheMultiTapProfile() {
+        var status = Mic2Sideband()
+        var sequence: UInt8 = 0
+        var session = DJIMicSession(connectedAt: 0, multipleTaps: true)
+        var burst = DJITapSequence()
+        var actions: [DJITapGesture] = []
+        for (index, report) in [released, pressed, released, pressed, released, pressed, released].enumerated() {
+            let time = 1 + Double(index) / 4
+            for tap in feed(report, into: &status, start: sequence, at: time) {
+                guard session.receive(tap, now: time) == .tested else { continue }
+                if let gesture = burst.tap(at: tap.ended) { actions.append(gesture) }
+            }
+            sequence &+= UInt8(report.count)
+        }
+        #expect(actions == [.triple])
+        #expect(session.testCount == 3)
+        #expect(!session.isEnabled)
+    }
+
     @Test func initialHeldButtonAndMissingBlocksNeedANewBaseline() {
         var status = Mic2Sideband()
         #expect(feed(pressed, into: &status, at: 0).isEmpty)

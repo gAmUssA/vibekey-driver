@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0 — 2026-12-30
+
+- Customize single, double and triple Link taps from each mic’s picture. Duplicate, rename or delete local profiles for Mic Mini, Mic 2 and Mic 3. The default profile keeps your existing single-tap shortcut.
+- Read the 22-byte Bluetooth status sent by a Pocket 3 combo Mic 2. Distinguish a stalled connection from a quiet channel or missing Link reports.
+- Test the recognized shortcut before enabling it. Changing a profile cancels pending taps.
+
 ## 0.7.0 — 2026-12-30
 
 - **DJI Mic…** maps the transmitter’s Link button to a configurable dictation shortcut for Mic Mini and Mic 3 USB receivers and a paired Mic 2 over Bluetooth.

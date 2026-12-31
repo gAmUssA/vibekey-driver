@@ -14,7 +14,7 @@ final class ControlCenterModel {
     enum RecordingTarget: Equatable {
         case binding(DeviceControl)
         case keystroke(DeviceControl, Gesture)
-        case djiShortcut
+        case djiShortcut(DJITapGesture)
     }
 
     enum Finish: String, CaseIterable {
@@ -226,8 +226,8 @@ final class ControlCenterModel {
             writeStates[control] = .idle
         case let .keystroke(control, gesture):
             if let keystroke = try? Keystroke(parse: text) { setAction(.keystroke(keystroke), for: control, gesture: gesture) }
-        case .djiShortcut:
-            dji.setShortcut(text)
+        case let .djiShortcut(gesture):
+            dji.setShortcut(text, for: gesture)
         }
         stopRecording()
         return true
