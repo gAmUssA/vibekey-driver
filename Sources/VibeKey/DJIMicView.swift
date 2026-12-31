@@ -58,7 +58,7 @@ struct DJIMicView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("DJI settings", selection: Binding(get: { state.tab }, set: switchTab)) {
+            Picker("DJI settings", selection: Binding(get: { state.tab }, set: { switchTab($0) })) {
                 ForEach(DJIMicWindowState.Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
