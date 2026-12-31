@@ -225,6 +225,9 @@ final class DJIMicController {
 
     private static let accessMessage = "Allow VibeKey in Accessibility to send shortcuts."
 
+}
+
+extension DJIMicController {
     private func handle(_ event: DJIMicEvent) {
         let now = clock()
         switch event {

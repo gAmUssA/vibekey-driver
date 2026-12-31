@@ -38,7 +38,7 @@ public struct Keystroke: Equatable, Sendable {
             "escape": 0x35, "esc": 0x35, "forwarddelete": 0x75, "home": 0x73, "end": 0x77,
             "pageup": 0x74, "pagedown": 0x79,
             "left": 0x7B, "right": 0x7C, "down": 0x7D, "up": 0x7E,
-            "fn": fnKeyCode, "globe": fnKeyCode,
+            "fn": fnKeyCode, "globe": fnKeyCode
         ]
         let fKeys: [UInt16] = [
             0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D,

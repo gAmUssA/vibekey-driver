@@ -45,7 +45,7 @@ struct HoldKeystrokeTests {
 
     @Test(arguments: [
         #"{"hold": {"holdKeystroke": "fn"}}"#,
-        #"{"tap": {"holdKeystroke": "fn"}, "doubleTap": {"shell": "x"}}"#,
+        #"{"tap": {"holdKeystroke": "fn"}, "doubleTap": {"shell": "x"}}"#
     ])
     func configRejectsHoldKeystrokeSharingAControl(actions: String) {
         #expect(throws: ConfigError.holdKeystrokeNotAlone(control: "approve")) {
@@ -56,8 +56,8 @@ struct HoldKeystrokeTests {
     @Test func editorReplacesOtherGesturesAndRoundTrips() throws {
         let before = Self.config(#"{"tap": {"shell": "a"}, "hold": {"shell": "b"}}"#)
         let action = Action.holdKeystroke(try Keystroke(parse: "fn+space"))
-        guard case let .updated(data) = try ConfigEditor.setAction(json: before, control: "approve", gesture: .tap, action: action)
-        else { return #expect(Bool(false), "expected an edit") }
+        let edit = try ConfigEditor.setAction(json: before, control: "approve", gesture: .tap, action: action)
+        guard case let .updated(data) = edit else { return #expect(Bool(false), "expected an edit") }
         #expect(try Config(json: data).controls[0].actions == [.tap: action])
         #expect(ActionSummary.text(action) == "Hold fn Space")
     }

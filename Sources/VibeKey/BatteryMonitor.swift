@@ -23,7 +23,7 @@ final class BatteryMonitor {
         IOHIDManagerSetDeviceMatching(manager, [
             kIOHIDVendorIDKey: HIDListener.vendorID,
             kIOHIDProductIDKey: HIDListener.productID,
-            kIOHIDPrimaryUsagePageKey: 0xFFFC,
+            kIOHIDPrimaryUsagePageKey: 0xFFFC
         ] as CFDictionary)
         let context = Unmanaged.passUnretained(self).toOpaque()
         IOHIDManagerRegisterDeviceMatchingCallback(manager, { context, _, _, device in
@@ -41,11 +41,14 @@ final class BatteryMonitor {
 
     private func attach(_ device: IOHIDDevice) {
         self.device = device
-        IOHIDDeviceRegisterInputReportCallback(device, buffer, VendorProtocol.reportLength, { context, _, _, _, _, report, length in
-            let bytes = Array(UnsafeBufferPointer(start: report, count: length))
-            let monitor = Unmanaged<BatteryMonitor>.fromOpaque(context!).takeUnretainedValue()
-            MainActor.assumeIsolated { monitor.receive(bytes) }
-        }, Unmanaged.passUnretained(self).toOpaque())
+        IOHIDDeviceRegisterInputReportCallback(
+            device, buffer, VendorProtocol.reportLength,
+            { context, _, _, _, _, report, length in
+                let bytes = Array(UnsafeBufferPointer(start: report, count: length))
+                let monitor = Unmanaged<BatteryMonitor>.fromOpaque(context!).takeUnretainedValue()
+                MainActor.assumeIsolated { monitor.receive(bytes) }
+            }, Unmanaged.passUnretained(self).toOpaque()
+        )
         refreshIfStale()
     }
 

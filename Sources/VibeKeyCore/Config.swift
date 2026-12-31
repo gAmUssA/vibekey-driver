@@ -20,11 +20,13 @@ public enum ConfigError: Error, Equatable, CustomStringConvertible {
         case let .unsupportedSchema(version):
             "Config schema_version \(version) is not supported — set \"schema_version\": 1."
         case let .emptyAction(control, gesture):
-            "Control \"\(control)\" gesture \(gesture.rawValue) needs exactly one of \"shell\", \"keystroke\", \"holdKeystroke\" or \"agent\"."
+            "Control \"\(control)\" gesture \(gesture.rawValue) needs exactly one of " +
+                "\"shell\", \"keystroke\", \"holdKeystroke\" or \"agent\"."
         case let .unknownAgentCommand(name):
             "Unknown agent command \"\(name)\" — use approve, approveAlways, deny or focus."
         case let .holdKeystrokeNotAlone(control):
-            "Control \"\(control)\": \"holdKeystroke\" follows the key down and up, so it must be the only action and under \"tap\"."
+            "Control \"\(control)\": \"holdKeystroke\" follows the key down and up, " +
+                "so it must be the only action and under \"tap\"."
         }
     }
 }

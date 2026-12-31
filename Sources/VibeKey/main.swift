@@ -103,6 +103,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pollAgents()
     }
 
+}
+
+extension AppController {
     @objc private func activeAppChanged(_ sender: Notification) {
         controlCenter.model.dji.focusChanged()
     }
@@ -221,7 +224,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateMicrophones() {
         let current = AudioInputs.current()
         let items = AudioInputs.all().map { input in
-            let item = NSMenuItem(title: AudioInputs.title(input.name), action: #selector(selectMicrophone(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: AudioInputs.title(input.name),
+                                  action: #selector(selectMicrophone(_:)), keyEquivalent: "")
             item.target = self
             item.tag = Int(input.id)
             item.state = input.id == current ? .on : .off

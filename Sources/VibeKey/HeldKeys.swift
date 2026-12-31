@@ -26,9 +26,9 @@ final class HeldKeys {
     }
 
     func release(_ control: String) {
-        guard let up = releases.removeValue(forKey: control) else { return }
+        guard let release = releases.removeValue(forKey: control) else { return }
         // Built at press time; stamp it with the moment of release.
-        up.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-        post(up)
+        release.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        post(release)
     }
 }

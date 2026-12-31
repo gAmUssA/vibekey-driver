@@ -18,7 +18,7 @@ struct BatteryTests {
         [0x06, 0x03, 0x0A, 0x11, 0x01], // pad awake
         [0x8B, 0x0B, 0x01, 0xFF, 0xFF],
         [0x01, 0x01, 0x02, 0x01], // our own request
-        [],
+        []
     ] as [[UInt8]])
     func ignoresOtherMessages(message: [UInt8]) {
         #expect(BatteryStatus(message: message) == nil)

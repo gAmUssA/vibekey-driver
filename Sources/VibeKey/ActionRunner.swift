@@ -13,7 +13,11 @@ enum ActionRunner {
         case let .shell(command): runShell(command)
         case let .keystroke(keystroke): post(keystroke)
         case let .holdKeystroke(keystroke):
-            if firing.phase == .down { held.press(keystroke, for: firing.control) } else { held.release(firing.control) }
+            if firing.phase == .down {
+                held.press(keystroke, for: firing.control)
+            } else {
+                held.release(firing.control)
+            }
         case let .agent(command, app): runAgent(command, app: app, rex: rex, report: report)
         }
     }

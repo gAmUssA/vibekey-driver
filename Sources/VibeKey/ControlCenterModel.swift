@@ -70,13 +70,14 @@ final class ControlCenterModel {
     var liveModifiers = ModifierSet()
 
     private var monitor: Any?
-    private var fn = FnTracker()
+    private var fnTracker = FnTracker()
     private var backedUp = false
     private var workspaceObservers: [NSObjectProtocol] = []
     private let configURL: URL
     private let onConfigChanged: () -> Void
 
-    init(dji: DJIMicController = DJIMicController(), config: URL = VibeKey.configURL, onConfigChanged: @escaping () -> Void) {
+    init(dji: DJIMicController = DJIMicController(), config: URL = VibeKey.configURL,
+         onConfigChanged: @escaping () -> Void) {
         self.dji = dji
         configURL = config
         self.onConfigChanged = onConfigChanged
@@ -200,6 +201,9 @@ final class ControlCenterModel {
         }
     }
 
+}
+
+extension ControlCenterModel {
     // MARK: Recording
 
     func draft(for control: DeviceControl) -> String {
@@ -211,7 +215,7 @@ final class ControlCenterModel {
         if dji.enabled { dji.stop() }
         recording = target
         liveModifiers = []
-        fn = FnTracker()
+        fnTracker = FnTracker()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             let isFlags = event.type == .flagsChanged, keyCode = event.keyCode, flags = event.modifierFlags
             let consumed = MainActor.assumeIsolated { self?.recorded(isFlags: isFlags, keyCode: keyCode, flags: flags) ?? false }
@@ -230,15 +234,16 @@ final class ControlCenterModel {
     func recorded(isFlags: Bool, keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
         var modifiers = Self.modifiers(flags)
         if isFlags {
-            let chord = fn.flagsChanged(keyCode: keyCode, fnFlag: flags.contains(.function), modifiers: modifiers)
-            if acceptsFn, fn.isDown { modifiers.insert(.function) }
+            let chord = fnTracker.flagsChanged(keyCode: keyCode, fnFlag: flags.contains(.function),
+                                               modifiers: modifiers)
+            if acceptsFn, fnTracker.isDown { modifiers.insert(.function) }
             liveModifiers = modifiers
             if let chord, let text = Keystroke.describe(keyCode: chord.keyCode, modifiers: chord.modifiers) {
                 if acceptsFn { finishRecording(text) } else { refuseFn() }
             }
             return true
         }
-        if fn.keyDown(keyCode, fnFlag: flags.contains(.function)) {
+        if fnTracker.keyDown(keyCode, fnFlag: flags.contains(.function)) {
             guard acceptsFn else {
                 refuseFn()
                 return true
@@ -283,7 +288,9 @@ final class ControlCenterModel {
         case let .keystroke(control, gesture):
             if let keystroke = try? Keystroke(parse: text) { setAction(.keystroke(keystroke), for: control, gesture: gesture) }
         case let .holdKeystroke(control):
-            if let keystroke = try? Keystroke(parse: text) { setAction(.holdKeystroke(keystroke), for: control, gesture: .tap) }
+            if let keystroke = try? Keystroke(parse: text) {
+                setAction(.holdKeystroke(keystroke), for: control, gesture: .tap)
+            }
         case let .djiShortcut(gesture):
             dji.setShortcut(text, for: gesture)
         }
@@ -299,6 +306,9 @@ final class ControlCenterModel {
         return set
     }
 
+}
+
+extension ControlCenterModel {
     // MARK: Device
 
     func refreshUlanziRunning() {

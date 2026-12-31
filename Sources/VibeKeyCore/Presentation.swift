@@ -62,7 +62,9 @@ public enum ActionSummary {
         case let .keystroke(keystroke):
             "Press " + KeyLabel.symbols(Keystroke.describe(keyCode: keystroke.keyCode, modifiers: keystroke.modifiers) ?? "key")
         case let .holdKeystroke(keystroke):
-            "Hold " + KeyLabel.symbols(Keystroke.describe(keyCode: keystroke.keyCode, modifiers: keystroke.modifiers) ?? "key")
+            "Hold " + KeyLabel.symbols(
+                Keystroke.describe(keyCode: keystroke.keyCode, modifiers: keystroke.modifiers) ?? "key"
+            )
         case let .shell(command): "Run \(command)"
         }
     }

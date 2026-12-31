@@ -24,8 +24,12 @@ struct AppFeatureTests {
     @MainActor
     struct Recorder {
         let model = ControlCenterModel(config: URL(fileURLWithPath: "/dev/null"), onConfigChanged: {})
-        func flags(_ code: UInt16, _ flags: NSEvent.ModifierFlags) { _ = model.recorded(isFlags: true, keyCode: code, flags: flags) }
-        func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags) { _ = model.recorded(isFlags: false, keyCode: code, flags: flags) }
+        func flags(_ code: UInt16, _ flags: NSEvent.ModifierFlags) {
+            _ = model.recorded(isFlags: true, keyCode: code, flags: flags)
+        }
+        func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags) {
+            _ = model.recorded(isFlags: false, keyCode: code, flags: flags)
+        }
     }
 
     /// The pad cannot store Fn, so recording it must not quietly keep the rest of the chord.
@@ -91,32 +95,34 @@ struct AppFeatureTests {
     }
 
     @Test func fnChordsOfModifiersRecordInEitherOrder() {
-        var fn = FnTracker()
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: []) == nil)
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: false, modifiers: []) == Keystroke(keyCode: 0x3F, modifiers: []))
+        var tracker = FnTracker()
+        let plain = Keystroke(keyCode: 0x3F, modifiers: [])
+        let chord = Keystroke(keyCode: 0x3F, modifiers: .control)
+        #expect(tracker.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: []) == nil)
+        #expect(tracker.flagsChanged(keyCode: 0x3F, fnFlag: false, modifiers: []) == plain)
 
-        #expect(fn.flagsChanged(keyCode: 0x3B, fnFlag: false, modifiers: .control) == nil)
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: .control) == nil)
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: false, modifiers: .control) == Keystroke(keyCode: 0x3F, modifiers: .control))
+        #expect(tracker.flagsChanged(keyCode: 0x3B, fnFlag: false, modifiers: .control) == nil)
+        #expect(tracker.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: .control) == nil)
+        #expect(tracker.flagsChanged(keyCode: 0x3F, fnFlag: false, modifiers: .control) == chord)
 
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: []) == nil)
-        #expect(fn.flagsChanged(keyCode: 0x3B, fnFlag: true, modifiers: .control) == nil)
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: false, modifiers: .control) == Keystroke(keyCode: 0x3F, modifiers: .control))
+        #expect(tracker.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: []) == nil)
+        #expect(tracker.flagsChanged(keyCode: 0x3B, fnFlag: true, modifiers: .control) == nil)
+        #expect(tracker.flagsChanged(keyCode: 0x3F, fnFlag: false, modifiers: .control) == chord)
     }
 
     @Test func fnUsedWithAKeyIsNotAlsoRecordedAlone() {
-        var fn = FnTracker()
-        _ = fn.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: [])
-        #expect(fn.keyDown(0x00) == true)
-        #expect(fn.flagsChanged(keyCode: 0x3F, fnFlag: false, modifiers: []) == nil)
+        var tracker = FnTracker()
+        _ = tracker.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: [])
+        #expect(tracker.keyDown(0x00) == true)
+        #expect(tracker.flagsChanged(keyCode: 0x3F, fnFlag: false, modifiers: []) == nil)
     }
 
     @Test func recorderIgnoresTheFnFlagOnArrowsAndTranslatedKeys() {
-        var fn = FnTracker()
-        #expect(fn.keyDown(0x7E) == false)
-        _ = fn.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: [])
-        #expect(fn.keyDown(0x73) == false)
-        #expect(fn.keyDown(0x60) == false)
+        var tracker = FnTracker()
+        #expect(tracker.keyDown(0x7E) == false)
+        _ = tracker.flagsChanged(keyCode: 0x3F, fnFlag: true, modifiers: [])
+        #expect(tracker.keyDown(0x73) == false)
+        #expect(tracker.keyDown(0x60) == false)
     }
 
     @MainActor
