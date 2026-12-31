@@ -46,4 +46,39 @@ struct BatteryTests {
     @Test func requestIsAReadNotAWrite() {
         #expect(BatteryStatus.request == [0x01, 0x01, 0x02, 0x01])
     }
+
+    @Test func aBatteryReadingRequiresTheCapturedGetReplyFlag() {
+        for flag: UInt8 in [0x10, 0x14, 0xFF] {
+            var other = Self.reply
+            other[3] = flag
+            #expect(BatteryStatus(message: other) == nil)
+        }
+        #expect(BatteryStatus(message: Self.reply)?.percent == 80)
+    }
+
+    @Test func onlyNewPhysicalPressesRequestABatteryRefresh() {
+        var decoder = ReportDecoder()
+        var events: [KeyEvent] = []
+        var requests = 0
+        func observe(_ bytes: [UInt8]) {
+            decoder.observe(bytes, onEvent: { events.append($0) }, onPress: { requests += 1 })
+        }
+        for frame in Captured.mic.prefix(2) { observe(frame) }
+        #expect(requests == 0)
+        observe(Captured.mic[2])
+        #expect(requests == 1)
+        observe(Captured.mic[2])
+        for frame in Captured.mic.dropFirst(3) { observe(frame) }
+        observe(Self.reply)
+        #expect(requests == 1)
+        #expect(events.map(\.phase) == [.down, .up])
+        observe(Captured.check)
+        observe(Captured.check)
+        observe(Captured.idle)
+        #expect(requests == 2)
+        observe(Captured.check)
+        decoder = ReportDecoder()
+        observe(Captured.check)
+        #expect(requests == 4)
+    }
 }

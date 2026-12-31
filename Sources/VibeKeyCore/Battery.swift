@@ -20,7 +20,7 @@ public struct BatteryStatus: Equatable, Sendable {
             voltage = Int(bytes[2]) | Int(bytes[3]) << 8
             value = Int(bytes[5])
             isCharging = bytes[4] & 0x08 != 0
-        } else if bytes[0] == 0x81, bytes[1] == 0x01, bytes[2] == 0x02, bytes[3] & 0x10 != 0 {
+        } else if bytes.prefix(4).elementsEqual([0x81, 0x01, 0x02, 0x11]) {
             voltage = Int(bytes[4]) | Int(bytes[5]) << 8
             value = Int(bytes[6]) | Int(bytes[7]) << 8
             isCharging = bytes[10] != 0

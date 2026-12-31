@@ -65,6 +65,14 @@ public struct ReportDecoder: Sendable {
 
     public init() {}
 
+    /// The drawing tracks both edges. Wake-dependent work runs once per report with a new press.
+    package mutating func observe(_ bytes: [UInt8], onEvent: (KeyEvent) -> Void, onPress: () -> Void) {
+        guard let report = KeyboardReport(bytes: bytes) else { return }
+        let events = decode(report)
+        events.forEach(onEvent)
+        if events.contains(where: { $0.phase == .down }) { onPress() }
+    }
+
     public mutating func decode(_ report: KeyboardReport) -> [KeyEvent] {
         var events: [KeyEvent] = []
         for usage in pressed.keys.sorted() where !report.keys.contains(usage) {

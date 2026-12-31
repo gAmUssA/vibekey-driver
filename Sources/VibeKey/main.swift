@@ -66,9 +66,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
                      NSWorkspace.sessionDidResignActiveNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(
-                self, selector: #selector(stopDJIMic), name: name, object: nil)
-            NSWorkspace.shared.notificationCenter.addObserver(
-                self, selector: #selector(releaseHeldKeys), name: name, object: nil)
+                self, selector: #selector(suspendInput(_:)), name: name, object: nil)
         }
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(activeAppChanged),
@@ -178,13 +176,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func stopDJIMic(_ sender: Any) { controlCenter.model.dji.stop() }
 
     func applicationWillTerminate(_ notification: Notification) {
-        releaseHeldKeys()
-        stopDJIMic(notification)
+        suspendInput(notification)
         DJICoreAudio.shared.stop()
     }
 
-    /// Lets go of hold-to-talk keys when their release may never arrive.
-    @objc private func releaseHeldKeys() { cancelPresses { $0.cancel() } }
+    @objc private func suspendInput(_ notification: Notification) {
+        cancelPresses { $0.cancel() }
+        stopDJIMic(notification)
+    }
 
     private func cancelPresses(_ change: (inout Engine) -> [Firing]) {
         guard var engine else { return }
@@ -279,11 +278,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func handle(_ bytes: [UInt8]) {
-        if let report = KeyboardReport(bytes: bytes) {
-            let events = liveDecoder.decode(report)
-            events.forEach(controlCenter.model.handle)
-            if events.contains(where: { $0.phase == .down }) { battery.refreshIfStale() }
-        }
+        liveDecoder.observe(bytes, onEvent: { controlCenter.model.handle($0) }, onPress: { battery.refreshIfStale() })
         guard var engine else { return }
         let unmappedBefore = engine.unmappedPresses
         let firings = engine.handle(report: bytes, at: ProcessInfo.processInfo.systemUptime)
