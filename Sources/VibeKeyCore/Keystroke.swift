@@ -17,8 +17,15 @@ public struct Keystroke: Equatable, Sendable {
             throw ConfigError.unknownKey(text)
         }
         keyCode = code
-        modifiers = try ModifierSet(names: Array(parts.dropLast()))
+        let fnNames: Set<String> = ["fn", "globe"]
+        let names = Array(parts.dropLast())
+        var modifiers = try ModifierSet(names: names.filter { !fnNames.contains($0) })
+        if names.contains(where: fnNames.contains) { modifiers.insert(.function) }
+        self.modifiers = modifiers
     }
+
+    /// Fn / Globe pressed on its own.
+    public static let fnKeyCode: UInt16 = 0x3F
 
     static let keyCodes: [String: UInt16] = {
         var map: [String: UInt16] = [
@@ -31,6 +38,7 @@ public struct Keystroke: Equatable, Sendable {
             "escape": 0x35, "esc": 0x35, "forwarddelete": 0x75, "home": 0x73, "end": 0x77,
             "pageup": 0x74, "pagedown": 0x79,
             "left": 0x7B, "right": 0x7C, "down": 0x7D, "up": 0x7E,
+            "fn": fnKeyCode, "globe": fnKeyCode
         ]
         let fKeys: [UInt16] = [
             0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D,
@@ -46,6 +54,7 @@ extension Keystroke {
     public static func describe(keyCode: UInt16, modifiers: ModifierSet) -> String? {
         guard let name = canonicalNames[keyCode] else { return nil }
         var parts: [String] = []
+        if modifiers.contains(.function) { parts.append("fn") }
         if modifiers.contains(.control) { parts.append("ctrl") }
         if modifiers.contains(.option) { parts.append("option") }
         if modifiers.contains(.shift) { parts.append("shift") }
@@ -55,7 +64,7 @@ extension Keystroke {
 
     /// One name per key code; aliases such as "enter" and "esc" give way to the primary name.
     static let canonicalNames: [UInt16: String] = {
-        let aliases: Set<String> = ["enter", "esc", "backspace"]
+        let aliases: Set<String> = ["enter", "esc", "backspace", "globe"]
         var map: [UInt16: String] = [:]
         for (name, code) in keyCodes where !aliases.contains(name) { map[code] = name }
         return map

@@ -11,7 +11,8 @@ struct KeyNamingTests {
     }
 
     @Test func everyRecordableKeyCanBeWrittenToTheDevice() throws {
-        for (code, _) in Keystroke.canonicalNames {
+        // Fn has no HID keyboard usage; the recorder refuses it for device bindings.
+        for (code, _) in Keystroke.canonicalNames where code != Keystroke.fnKeyCode {
             let name = try #require(Keystroke.describe(keyCode: code, modifiers: [.command, .shift]))
             _ = try DeviceBinding(parse: name)
         }

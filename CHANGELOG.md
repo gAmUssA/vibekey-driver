@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 (2026-12-31)
+
+- Battery level and charging state in the menu and the Customize window.
+- Hold-to-talk: **Hold a shortcut while pressed…** (`holdKeystroke`) keeps a shortcut down for as long as you hold a VibeKey button.
+- Record and send Fn / Globe, alone or in a combination.
+- New menu items: **Launch at Login**, **Pause Key Actions** and **Mac Microphone**, which sets the Mac's default input.
+- Unplugging the VibeKey mid-press no longer leaves that control ignoring its next press.
+
 ## 0.9.2 (2026-12-31)
 
 - Wait for Mic 2 headset audio to release before opening the Link button channel. If reports stop, pause shortcuts and keep the open channel intact.

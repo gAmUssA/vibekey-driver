@@ -38,7 +38,8 @@ package struct DJIMicProfile: Codable, Equatable, Sendable {
 
     package static func shortcut(_ text: String, for action: DJIAction = .single) -> String? {
         guard !text.components(separatedBy: "+").contains(where: \.isEmpty),
-              let key = try? Keystroke(parse: text) else { return nil }
+              let key = try? Keystroke(parse: text),
+              key.keyCode != Keystroke.fnKeyCode, !key.modifiers.contains(.function) else { return nil }
         let name = Keystroke.describe(keyCode: key.keyCode, modifiers: []) ?? ""
         if action == .send, key.modifiers.isEmpty, name == "return" { return name }
         let functionKey = name.hasPrefix("f") && Int(name.dropFirst()) != nil

@@ -14,6 +14,7 @@ final class ControlCenterModel {
     enum RecordingTarget: Equatable {
         case binding(DeviceControl)
         case keystroke(DeviceControl, Gesture)
+        case holdKeystroke(DeviceControl)
         case djiShortcut(DJIAction)
     }
 
@@ -38,7 +39,12 @@ final class ControlCenterModel {
     /// Bumped on every dial detent so the ring can flash; sign gives the direction.
     var dialPulse = 0
     var dialDirection = 1
-    var connected = false
+    var connected = false {
+        // Keys held at unplug never report their release.
+        didSet { if !connected { pressed.removeAll() } }
+    }
+    /// Last reading from the pad; nil until it answers.
+    var battery: BatteryStatus?
     var ulanziRunning = false
     var syncConfig = true
     var configError: String?
@@ -64,12 +70,16 @@ final class ControlCenterModel {
     var liveModifiers = ModifierSet()
 
     private var monitor: Any?
+    private var fnTracker = FnTracker()
     private var backedUp = false
     private var workspaceObservers: [NSObjectProtocol] = []
+    private let configURL: URL
     private let onConfigChanged: () -> Void
 
-    init(dji: DJIMicController = DJIMicController(), onConfigChanged: @escaping () -> Void) {
+    init(dji: DJIMicController = DJIMicController(), config: URL = VibeKey.configURL,
+         onConfigChanged: @escaping () -> Void) {
         self.dji = dji
+        configURL = config
         self.onConfigChanged = onConfigChanged
         refreshUlanziRunning()
         let center = NSWorkspace.shared.notificationCenter
@@ -129,6 +139,16 @@ final class ControlCenterModel {
         }
     }
 
+    func holdsKeystroke(_ control: DeviceControl) -> Bool {
+        if case .holdKeystroke = actions[control]?[.tap] { return true }
+        return false
+    }
+
+    /// Gestures the control can still use; a held shortcut takes the whole press.
+    func gestures(for control: DeviceControl) -> [Gesture] {
+        holdsKeystroke(control) ? [.tap] : control.gestures
+    }
+
     func applyPreset(_ preset: Preset) {
         installingPreset = true
         presetProgress = "Applying \(preset.title)…"
@@ -181,6 +201,9 @@ final class ControlCenterModel {
         }
     }
 
+}
+
+extension ControlCenterModel {
     // MARK: Recording
 
     func draft(for control: DeviceControl) -> String {
@@ -192,6 +215,7 @@ final class ControlCenterModel {
         if dji.enabled { dji.stop() }
         recording = target
         liveModifiers = []
+        fnTracker = FnTracker()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             let isFlags = event.type == .flagsChanged, keyCode = event.keyCode, flags = event.modifierFlags
             let consumed = MainActor.assumeIsolated { self?.recorded(isFlags: isFlags, keyCode: keyCode, flags: flags) ?? false }
@@ -207,31 +231,70 @@ final class ControlCenterModel {
     }
 
     /// Returns true when the key event was consumed by the recorder.
-    private func recorded(isFlags: Bool, keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
-        let modifiers = Self.modifiers(flags)
+    func recorded(isFlags: Bool, keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+        var modifiers = Self.modifiers(flags)
         if isFlags {
+            let chord = fnTracker.flagsChanged(keyCode: keyCode, fnFlag: flags.contains(.function),
+                                               modifiers: modifiers)
+            if acceptsFn, fnTracker.isDown { modifiers.insert(.function) }
             liveModifiers = modifiers
+            if let chord, let text = Keystroke.describe(keyCode: chord.keyCode, modifiers: chord.modifiers) {
+                if acceptsFn { finishRecording(text) } else { refuseFn() }
+            }
             return true
+        }
+        if fnTracker.keyDown(keyCode, fnFlag: flags.contains(.function)) {
+            guard acceptsFn else {
+                refuseFn()
+                return true
+            }
+            modifiers.insert(.function)
         }
         // Esc alone cancels; bind Escape from the presets menu.
         if keyCode == 53, modifiers.isEmpty {
             stopRecording()
             return true
         }
-        guard let target = recording, let text = Keystroke.describe(keyCode: keyCode, modifiers: modifiers) else {
-            return true
+        guard let text = Keystroke.describe(keyCode: keyCode, modifiers: modifiers) else { return true }
+        finishRecording(text)
+        return true
+    }
+
+    /// Fn exists only as a synthesized key: the pad cannot store it, and DJI shortcuts keep their own rules.
+    private var acceptsFn: Bool {
+        switch recording {
+        case .keystroke, .holdKeystroke: true
+        default: false
         }
+    }
+
+    private func refuseFn() {
+        switch recording {
+        case let .binding(control):
+            writeStates[control] = .failed("The VibeKey can't store Fn. Record it under VibeKey does instead.")
+        case .djiShortcut:
+            dji.refuseFn()
+        default: return
+        }
+        stopRecording()
+    }
+
+    private func finishRecording(_ text: String) {
+        guard let target = recording else { return }
         switch target {
         case let .binding(control):
             drafts[control] = text
             writeStates[control] = .idle
         case let .keystroke(control, gesture):
             if let keystroke = try? Keystroke(parse: text) { setAction(.keystroke(keystroke), for: control, gesture: gesture) }
+        case let .holdKeystroke(control):
+            if let keystroke = try? Keystroke(parse: text) {
+                setAction(.holdKeystroke(keystroke), for: control, gesture: .tap)
+            }
         case let .djiShortcut(gesture):
             dji.setShortcut(text, for: gesture)
         }
         stopRecording()
-        return true
     }
 
     private static func modifiers(_ flags: NSEvent.ModifierFlags) -> ModifierSet {
@@ -243,6 +306,9 @@ final class ControlCenterModel {
         return set
     }
 
+}
+
+extension ControlCenterModel {
     // MARK: Device
 
     func refreshUlanziRunning() {

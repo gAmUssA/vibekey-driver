@@ -113,7 +113,8 @@ struct DJIMicControllerTests {
 
     @Test func defaultShortcutBuildsOneControlOptionSpacePair() throws {
         let key = try Keystroke(parse: DJIMicController.defaultShortcut)
-        let events = try #require(ActionRunner.keyboardEvents(for: key))
+        let pair = try #require(ActionRunner.keyboardEvents(for: key))
+        let events = [pair.down, pair.up]
         #expect(events.map(\.type) == [.keyDown, .keyUp])
         for event in events {
             #expect(event.getIntegerValueField(.keyboardEventKeycode) == 0x31)

@@ -48,7 +48,10 @@ How it was found, and how to redo it after a firmware or app update: [docs/rever
 | host→dev | `01 0b 89 04` | Commit; reply `81 0b 89 10` |
 | host→dev | `01 0b 88 01` | Get a binding table; reply `81 0b 88 11 00 00 02 02 02 0a …` (not decoded) |
 | dev→host | `8b 10 <id> <state> <slot>` | Control event in app mode; state `01` press, `00` release |
-| dev→host | `0b 7b <counter> 0f 00 5a <x> 02` | Periodic status; `0x5a` is likely battery 90 % |
+| host→dev | `01 01 02 01` | Get battery; reply `81 01 02 11 …` ([Battery](#battery)) |
+| host→dev | `01 01 42 01` | Get sleep timer; reply `81 01 42 11 10 0e`, little-endian seconds (3,600) |
+| host→dev | `06 03 0a 01` | Is the pad awake; reply `06 03 0a 11 01`, or `06 03 0a 11` while it sleeps |
+| dev→host | `0b 7b <mV lo> <mV hi> <flags> <percent> …` | Status notice, sent unprompted ([Battery](#battery)) |
 
 ### Controls
 
@@ -71,6 +74,20 @@ Factory bindings are as found on the test device, which had been configured once
 
 Ulanzi Studio's key picker maps F13–F17 onto the PC block: F13 `0x46`, F14 `0x47`, F15 `0x48`, F16 `0x49` (Insert), F17 `0x4a` (**Home**).
 Real HID F13–F24 are `0x68`–`0x73`; `VibeKey --bind` writes those.
+
+### Battery
+
+Captured 2026-12-31 in standalone mode, at 80 %, not charging. Field meanings come from the parser in `Ulanzi_Studio.dylib`; both layouts agree with the captures.
+
+| Message | Voltage, mV (little-endian) | Percent | Charging |
+|---|---|---|---|
+| Reply `81 01 02 11 76 0f 50 00 3f 02` | bytes 4–5 (3,958) | bytes 6–7, little-endian | byte 10 non-zero |
+| Notice `0b 7b 77 0f 00 50 43 02` | bytes 2–3 (3,959) | byte 5 | byte 4, bit `08` |
+
+- Charging has not been captured yet. Voltage `ffff` means no reading.
+- Reply bytes 8–9 and notice bytes 6–7 rise slowly while the pad is awake; their meaning is unknown.
+- Routes: the USB receiver answers `06` requests itself. `01` requests go to the pad, which answers only while awake; asleep, it drops them.
+- None of these requests put the device in app mode: controls keep typing their stored keys.
 
 ## DJI Mic button inputs
 

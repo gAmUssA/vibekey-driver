@@ -7,6 +7,8 @@ public struct ModifierSet: OptionSet, Hashable, Sendable {
     public static let shift = ModifierSet(rawValue: 1 << 1)
     public static let option = ModifierSet(rawValue: 1 << 2)
     public static let command = ModifierSet(rawValue: 1 << 3)
+    /// Fn / Globe. Only synthesized keystrokes carry it; the HID keyboard page has no Fn key.
+    public static let function = ModifierSet(rawValue: 1 << 4)
 
     /// Folds the HID boot-keyboard modifier byte (left bits 0–3, right bits 4–7) into one set.
     public init(hidByte: UInt8) {
@@ -62,6 +64,14 @@ public struct ReportDecoder: Sendable {
     private var pressed: [UInt8: ModifierSet] = [:]
 
     public init() {}
+
+    /// The drawing tracks both edges. Wake-dependent work runs once per report with a new press.
+    package mutating func observe(_ bytes: [UInt8], onEvent: (KeyEvent) -> Void, onPress: () -> Void) {
+        guard let report = KeyboardReport(bytes: bytes) else { return }
+        let events = decode(report)
+        events.forEach(onEvent)
+        if events.contains(where: { $0.phase == .down }) { onPress() }
+    }
 
     public mutating func decode(_ report: KeyboardReport) -> [KeyEvent] {
         var events: [KeyEvent] = []

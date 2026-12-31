@@ -4,7 +4,7 @@ Unofficial. Independent of Ulanzi and DJI.
 
 Native macOS menu-bar app that replaces Ulanzi Studio for the Ulanzi VibeKey (USB "AU05", VID `0xFFF1`, PID `0x00DD`).
 It reads the device's keyboard reports, listen-only, and maps each control's tap / double-tap / hold to shell commands, keystrokes, or actions on AI coding agents running in Rex terminals.
-It writes to the device only when you run `--bind`. Protocol: [PROTOCOL.md](PROTOCOL.md). Agent guide: [AGENTS.md](AGENTS.md).
+It changes the device only when you write a key or apply a preset, and otherwise just asks for its battery level. Protocol: [PROTOCOL.md](PROTOCOL.md). Agent guide: [AGENTS.md](AGENTS.md).
 
 You can also use a [DJI transmitter’s Link button](#dji-mic-shortcuts) to toggle your existing dictation app. This works independently of the Ulanzi pad.
 
@@ -29,6 +29,15 @@ First launch:
 3. Quit Ulanzi Studio and remove it from Login Items — while it runs, the device reports buttons only to Ulanzi Studio. It is not needed for anything else.
 
 `scripts/bundle.sh` signs with your first "Apple Development" identity (override with `SIGN_IDENTITY`), so these grants survive rebuilds; without one it signs ad hoc and macOS may ask again after each build.
+
+## Menu
+
+| Item | What it does |
+|---|---|
+| Status line | Shows the connection and last reported charge. VibeKey requests a reading on connection, then on a new press if the reading is at least five minutes old. A sleeping pad may ignore the request. Retries are at least five seconds apart. |
+| **Mac Microphone** | Sets the Mac's default input. The VibeKey's own microphone is listed as **VibeKey (AU05)**. |
+| **Pause Key Actions** | VibeKey stops acting on presses until you turn it off or relaunch. Keys stored on the device, such as the mic's dictation chord, still type. DJI shortcuts have their own stop. |
+| **Launch at Login** | A dash means macOS wants your approval: System Settings → General → Login Items. Keep the app where it is, because macOS opens that copy. |
 
 ## DJI Mic shortcuts
 
@@ -70,7 +79,7 @@ Choose **DJI Mic…** from VibeKey’s menu. You can try the pictured mic before
 
 **Testing Mic 2** takes a few seconds. VibeKey waits for five seconds of idle audio before it opens the button channel. Wait for **Press Link on the transmitter**, then press and release deliberately. Some very short taps never appear in the mic’s status reports. A paused test can continue once audio is free. If an open stream goes quiet, VibeKey cancels pending gestures and waits for reports with shortcuts off. If reports never return, stop the test and retry after checking Sound. Explicitly stopping or closing a test can make Mic 2 reconnect briefly and macOS can switch audio again.
 
-**Audio and privacy.** USB button access is exclusive while listening to prevent system volume changes. You can select the USB receiver as your dictation input. VibeKey skips the Bluetooth voice payload without decoding, saving or forwarding it. It sends no DJI control commands. Only **Restore Audio** changes the Mac’s sound defaults.
+**Audio and privacy.** USB button access is exclusive while listening to prevent system volume changes. You can select the USB receiver as your dictation input. VibeKey skips the Bluetooth voice payload without decoding, saving or forwarding it. It sends no DJI control commands. **Mac Microphone** changes the default input you choose. **Restore Audio** restores the listed routes only when you click it.
 
 These integrations use [community protocol observations](PROTOCOL.md#dji-mic-button-inputs). Firmware support varies. A successful physical test on your setup is the compatibility check.
 
@@ -80,7 +89,7 @@ Each control types a stored key binding. Set them from VibeKey itself (Ulanzi St
 
 - **Menu → Customize VibeKey…** (⌘,) — a drawing of your VibeKey; click a control, or press it on the device, to select it.
   - **Device sends**: click the key field and press keys (Esc cancels; Escape itself is under **Presets**), then **Write to Device**. **Keep config.json in sync** points the matching config control at the new key; the first change of a session keeps `config.json.bak`.
-  - **VibeKey does**: pick what tap, double-tap and hold do — approve, deny or jump to the waiting agent, press a shortcut, or run a shell command. Saved to `config.json` immediately.
+  - **VibeKey does**: pick what tap, double-tap and hold do — approve, deny or jump to the waiting agent, press a shortcut, hold one while the button is down, or run a shell command. Saved to `config.json` immediately.
   - **Finish** (bottom left) draws the black or white device, or follows Light/Dark Mode.
 - Or from a shell:
 
@@ -130,9 +139,11 @@ Operator-owned: the app writes it only when it is missing.
 - `actions`: any of `tap`, `doubleTap`, `hold`; each is one of:
   - `{"shell": "…"}` — run by `zsh -lc`
   - `{"keystroke": "…"}` — synthesized key chord (needs Accessibility)
+  - `{"holdKeystroke": "…"}` — goes down with the button and up on release, for push-to-talk. Allowed only under `tap`, as the control's only action
   - `{"agent": "approve" | "approveAlways" | "deny" | "focus", "app": "claude-code" | "codex"}` — `app` optional; see Agent actions
 - A control with only `tap` fires on key-down with no delay; adding `doubleTap` delays `tap` by `double_tap_ms`
-- Keystroke names: `a`–`z`, `0`–`9`, `f1`–`f20`, `return`, `escape`, `tab`, `space`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`
+- Keystroke names: `a`–`z`, `0`–`9`, `f1`–`f20`, `return`, `escape`, `tab`, `space`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`, `fn`
+- `fn` works alone or as a modifier (`fn+space`), in `keystroke` and `holdKeystroke` only — the device cannot store it. A held shortcut does not auto-repeat
 
 ## Presets
 
@@ -191,7 +202,13 @@ swift test
 6. With Ulanzi Studio quit, `VibeKey --bind check f16` prints two `ack` lines; pressing Check then shows **Last: approve tap**.
 7. Menu → **Customize VibeKey…**: pressing Check on the device selects it on screen; **Write to Device** shows "Device now sends F16 · config already matched".
 
-Pass: all seven observed.
+8. Menu shows **battery N%** after a key press.
+9. Set Check's tap to **Hold a shortcut while pressed…** and record your push-to-talk key; it stays down until you release Check, or until you unplug the device or choose **Pause Key Actions**.
+10. **Pause Key Actions** dims the icon and Check does nothing; turning it off restores it.
+11. **Mac Microphone** checks the same device as System Settings → Sound → Input, and picking another changes it there.
+12. **Launch at Login** adds VibeKey under System Settings → General → Login Items, and turning it off removes it.
+
+Pass: all twelve observed.
 
 ### DJI hardware checks
 

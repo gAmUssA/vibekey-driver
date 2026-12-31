@@ -7,6 +7,7 @@ public enum ConfigError: Error, Equatable, CustomStringConvertible {
     case unsupportedSchema(Int)
     case emptyAction(control: String, gesture: Gesture)
     case unknownAgentCommand(String)
+    case holdKeystrokeNotAlone(control: String)
 
     public var description: String {
         switch self {
@@ -19,9 +20,13 @@ public enum ConfigError: Error, Equatable, CustomStringConvertible {
         case let .unsupportedSchema(version):
             "Config schema_version \(version) is not supported — set \"schema_version\": 1."
         case let .emptyAction(control, gesture):
-            "Control \"\(control)\" gesture \(gesture.rawValue) needs exactly one of \"shell\", \"keystroke\" or \"agent\"."
+            "Control \"\(control)\" gesture \(gesture.rawValue) needs exactly one of " +
+                "\"shell\", \"keystroke\", \"holdKeystroke\" or \"agent\"."
         case let .unknownAgentCommand(name):
             "Unknown agent command \"\(name)\" — use approve, approveAlways, deny or focus."
+        case let .holdKeystrokeNotAlone(control):
+            "Control \"\(control)\": \"holdKeystroke\" follows the key down and up, " +
+                "so it must be the only action and under \"tap\"."
         }
     }
 }
@@ -29,6 +34,8 @@ public enum ConfigError: Error, Equatable, CustomStringConvertible {
 public enum Action: Equatable, Sendable {
     case shell(String)
     case keystroke(Keystroke)
+    /// Down when the control goes down, up when it is released: hold-to-talk.
+    case holdKeystroke(Keystroke)
     /// `app` limits the action to one agent app (`claude-code`, `codex`); nil acts on any.
     case agent(AgentCommand, app: String? = nil)
 }
@@ -83,18 +90,25 @@ private struct RawControl: Decodable {
             guard let gesture = Gesture(rawValue: key) else {
                 throw ConfigError.badUsage("gesture \(key) — use tap, doubleTap or hold")
             }
-            switch (raw.shell, raw.keystroke, raw.agent) {
-            case let (shell?, nil, nil):
+            switch (raw.shell, raw.keystroke, raw.holdKeystroke, raw.agent) {
+            case let (shell?, nil, nil, nil):
                 actions[gesture] = .shell(shell)
-            case let (nil, keys?, nil):
+            case let (nil, keys?, nil, nil):
                 actions[gesture] = .keystroke(try Keystroke(parse: keys))
-            case let (nil, nil, command?):
+            case let (nil, nil, keys?, nil):
+                actions[gesture] = .holdKeystroke(try Keystroke(parse: keys))
+            case let (nil, nil, nil, command?):
                 guard let parsed = AgentCommand(rawValue: command) else {
                     throw ConfigError.unknownAgentCommand(command)
                 }
                 actions[gesture] = .agent(parsed, app: raw.app)
             default:
                 throw ConfigError.emptyAction(control: name, gesture: gesture)
+            }
+        }
+        for (gesture, action) in actions {
+            if case .holdKeystroke = action, gesture != .tap || actions.count > 1 {
+                throw ConfigError.holdKeystrokeNotAlone(control: name)
             }
         }
         return Control(
@@ -109,6 +123,7 @@ private struct RawControl: Decodable {
 private struct RawAction: Decodable {
     let shell: String?
     let keystroke: String?
+    let holdKeystroke: String?
     let agent: String?
     let app: String?
 }
