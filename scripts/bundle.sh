@@ -2,7 +2,7 @@
 # Builds VibeKey.app into build/ from the SwiftPM release binary and code-signs it.
 # Usage: scripts/bundle.sh            Exit: 0 on success, non-zero if the build or signing fails.
 # Signs with $SIGN_IDENTITY, else the first "Apple Development" identity in the keychain, else ad hoc.
-# A real identity keeps macOS privacy grants across rebuilds; ad-hoc signing may ask for them again.
+# Use a consistent signing identity. An older ad-hoc grant may match only one build.
 set -euo pipefail
 
 signing_identity() {
@@ -81,8 +81,8 @@ main() {
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.10.1</string>
-    <key>CFBundleVersion</key><string>13</string>
+    <key>CFBundleShortVersionString</key><string>0.10.2</string>
+    <key>CFBundleVersion</key><string>14</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>VibeKey listens for Link taps on your paired DJI Mic 2 to trigger shortcuts you choose.</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>

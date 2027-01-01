@@ -25,10 +25,24 @@ Stop it from the menu bar: **Quit VibeKey**.
 First launch:
 
 1. System Settings → Privacy & Security → **Input Monitoring** → enable VibeKey, then relaunch it.
-2. For shortcuts and push to talk, choose **Grant Accessibility…** and enable VibeKey. The menu hides this item once macOS grants access.
+2. For shortcuts and push to talk, choose **Shortcut Permissions…**. See [Shortcut permissions](#shortcut-permissions) for the setting on your Mac.
 3. Quit Ulanzi Studio and remove it from Login Items — while it runs, the device reports buttons only to Ulanzi Studio. It is not needed for anything else.
 
-`scripts/bundle.sh` signs with your first "Apple Development" identity (override with `SIGN_IDENTITY`), so these grants survive rebuilds; without one it signs ad hoc and macOS may ask again after each build.
+`scripts/bundle.sh` uses the first Apple Development identity by default. Set `SIGN_IDENTITY` to choose one. Without a certificate, it signs ad hoc and macOS may ask again after each build.
+
+## Shortcut permissions
+
+**DJI Mic… → Device → Send shortcuts → Open Settings…** and the menu’s **Shortcut Permissions…** open the privacy controls for sending keyboard events. You can test Link without granting this access. Bluetooth and Input Monitoring cover receiving button presses separately.
+
+| macOS | Pane in System Settings → Privacy & Security |
+|---|---|
+| 27.3 and later | **System & App Protection Override** |
+| 27.0 to 27.2 | **Device Control and Data Access** |
+| 14 through 26 | **Accessibility** |
+
+Review the scope before allowing access. Global keyboard shortcuts require macOS to accept synthetic keyboard events. Access to one app may be insufficient. [Apple explains the scope of System & App Protection Override](https://support.apple.com/en-us/149699).
+
+If **Send shortcuts** still shows **Open Settings…** after an update, macOS may have an entry for an earlier build. Quit VibeKey. Remove only its outdated entry with **−** and use **+** to select the copy you run, such as `/Applications/VibeKey.app`. Relaunch it and check for **Allowed**. You still need to test Link and choose **Enable Shortcuts**.
 
 ## Menu
 
@@ -49,12 +63,12 @@ Choose a **single-press toggle** in your dictation app. The default is **Control
 | DJI Mic 3 | USB receiver, paired with the transmitter | Start in two-channel mode. Four-channel receivers are recognized, but Link support in that mode needs hardware confirmation. |
 | DJI Mic 2 | Direct Bluetooth from the transmitter | The [Osmo Pocket 3 Creator Combo](https://us.store.dji.com/products/osmo-pocket-3) includes this transmitter. A USB cable on the transmitter does not act like a receiver. |
 
-Choose **DJI Mic…** from VibeKey’s menu. You can try the pictured mic before connecting hardware.
+Choose **DJI Mic…** from VibeKey’s menu. If the app is closed, `open /Applications/VibeKey.app --args --dji-settings` opens the installed copy directly to Device. You can try the pictured mic before connecting hardware.
 
 1. In **Device**, choose the receiver or paired Mic 2. The connection label tells you what macOS sees. A green check means VibeKey has seen a real Link press. USB needs Input Monitoring. Bluetooth asks for access on the first test.
 2. In **Shortcuts**, choose a profile and mode. Click the large keycaps or an action row to record a shortcut. Esc cancels. **Type Shortcut…** previews the keys before you save. For several actions, the arrow beside each row opens its editor and presets. Use Control, Option or Command with a key, or F1–F20. Only timed Send accepts Return by itself. Use the **…** menu to duplicate, rename or delete profiles.
 3. In **Practice**, click the picture or focus it with Tab and press Space. The preview sends no keys. Choose **Test Link Button** to see where to press on the transmitter. Only a physical press counts toward verification.
-4. Choose **Enable Shortcuts** and switch to your dictation app. Accessibility is required for key delivery. Closing the window leaves enabled shortcuts running. Opening Shortcuts or Practice pauses them. Choose **Stop DJI Mic** in the menu to release the buttons.
+4. Check [shortcut permissions](#shortcut-permissions), choose **Enable Shortcuts** and switch to your dictation app. Closing the window leaves enabled shortcuts running. Opening Shortcuts or Practice pauses them. Choose **Stop DJI Mic** in the menu to release the buttons.
 
 <p>
   <img src="docs/images/dji-shortcuts.png" width="46%" alt="Mic 2 shortcuts with three timed actions and controls for order, beat length and highlight color">
@@ -151,7 +165,7 @@ VibeKey creates `~/.config/vibekey/config.json` with defaults on first launch. T
 - `modifiers` (optional): `ctrl`, `shift`, `option`, `cmd` — must match what the device holds with the key
 - `actions`: any of `tap`, `doubleTap`, `hold`; each is one of:
   - `{"shell": "…"}` — run by `zsh -lc`
-  - `{"keystroke": "…"}` — synthesized key chord (needs Accessibility)
+  - `{"keystroke": "…"}` sends a key chord and needs [shortcut permissions](#shortcut-permissions)
   - `{"holdKeystroke": "…"}` — goes down with the button and up on release, for push-to-talk. Allowed only under `tap`, as the control's only action
   - `{"agent": "approve" | "approveAlways" | "deny" | "focus", "app": "claude-code" | "codex"}` — `app` optional; see Agent actions
 - A control with only `tap` fires on key-down with no delay; adding `doubleTap` delays `tap` by `double_tap_ms`
