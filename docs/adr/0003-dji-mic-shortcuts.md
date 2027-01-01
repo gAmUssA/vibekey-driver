@@ -38,7 +38,9 @@ Observe the three default [Core Audio routes](https://developer.apple.com/docume
 
 ## Consequences
 
-Every connection starts with delivery disabled. Require a successful physical test and explicit enable. To avoid repeating the test unnecessarily, remember one verified device in memory after enable. Match the Bluetooth device address or the USB service’s registry entry ID. Never log or persist this identity. A new receiver attachment, a different source or profile, changed mappings or timing, or restarting requires another physical test. A color or name change has no effect on the gesture. Explicit enable and Accessibility are still required after reconnecting.
+Every connection starts with delivery disabled. Require a successful physical test and explicit enable. To avoid repeating the test unnecessarily, remember one verified device in memory after enable. Match the Bluetooth device address or the USB service’s registry entry ID. Never log or persist this identity. A new receiver attachment, a different source or profile, changed mappings or timing, or restarting requires another physical test. A color or name change has no effect on the gesture. Reconnecting still requires explicit enable and permission to send keys.
+
+Check [Core Graphics event posting](https://developer.apple.com/documentation/coregraphics/cgpreflightposteventaccess%28%29) at enable time and again before dispatch. [macOS 27.3 separates privacy controls](https://developer.apple.com/documentation/macos-release-notes/macos-27_3-release-notes), and accessibility trust for an individual app cannot establish global posting access. Only a user action opens Settings. A grant alone never enables delivery.
 
 The app uses [UserDefaults](https://developer.apple.com/documentation/foundation/userdefaults). The selected source remains in `djiSource`, defaulting to Mic Mini USB. Ulanzi presets and `config.json` remain independent.
 

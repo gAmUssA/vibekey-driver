@@ -20,7 +20,7 @@ struct DJIPracticeView: View {
                     .help(profile.name)
             }
             DJIActionStrip(profile: profile, phase: gesture.phase, result: gesture.result,
-                           expectsStop: gesture.expectsStop, beatEnd: gesture.beatEnd)
+                           expectsStop: mic.showingPreview && gesture.expectsStop, beatEnd: gesture.beatEnd)
             feedback
                 .multilineTextAlignment(.center)
                 .frame(minHeight: 50)
@@ -35,6 +35,13 @@ struct DJIPracticeView: View {
             DJIAudioRecoveryView(state: state, message: message)
         } else if mic.source == .mic2Bluetooth && !mic.listening && !mic.showingPreview && state.audio.routed {
             DJIAudioRecoveryView(state: state, message: "Choose a different input, output and alert device.")
+        } else if mic.needsShortcutAccess {
+            VStack(spacing: 6) {
+                Text("Link button verified").font(.headline)
+                Text(ShortcutAccess.guidance)
+                Text(ShortcutAccess.staleEntryHelp).font(.callout).foregroundStyle(Color.djiDetail)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         } else if let message = mic.message, !mic.showingPreview || !mic.linkFailed {
             VStack(spacing: 6) {
                 if mic.linkFailed {
@@ -43,6 +50,10 @@ struct DJIPracticeView: View {
                     ProgressView().controlSize(.small)
                 }
                 Text(message).fixedSize(horizontal: false, vertical: true)
+                if mic.recoveryPane == .shortcutAccess {
+                    Text(ShortcutAccess.staleEntryHelp).font(.callout).foregroundStyle(Color.djiDetail)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let pane = mic.recoveryPane {
                     Button(pane.title) { state.openSettings(pane) }
                 }
@@ -64,7 +75,8 @@ struct DJIPracticeView: View {
         if case let .highlight(action) = gesture.phase { return "\(press) for \(action.title)" }
         if gesture.cancelled { return "Selection cancelled" }
         if gesture.pendingTaps > 0 { return gesture.pendingTaps == 1 ? "One tap" : "Two taps" }
-        if gesture.expectsStop { return "\(press) again to stop" }
+        if gesture.expectsStop && mic.showingPreview { return "Click again to stop" }
+        if mic.canEnable && !mic.showingPreview && profile.mode == .dictationOnly { return "Link button verified" }
         if let result = gesture.result {
             let source = mic.showingPreview ? "Preview" : "Transmitter"
             if profile[result].isEmpty { return "No shortcut for \(result.title.lowercased())" }

@@ -56,12 +56,12 @@ final class DJIMicWindowState {
     var tab = Tab.device
 
     let readStatus: (DJIMicSource) -> DJIMicStatus
-    let openSettings: (DJISystemPane) -> Void
+    let openSettings: (SystemSettingsPane) -> Void
     let test: (DJIMicController) -> Void
     let audio: DJIMicAudio
 
     init(readStatus: @escaping (DJIMicSource) -> DJIMicStatus = { DJIMicStatus.read($0) },
-         openSettings: @escaping (DJISystemPane) -> Void = { $0.open() },
+         openSettings: @escaping (SystemSettingsPane) -> Void = { $0.open() },
          test: @escaping (DJIMicController) -> Void = { $0.startTesting() },
          audio: DJIMicAudio = .shared) {
         self.readStatus = readStatus
@@ -143,13 +143,17 @@ struct DJIMicView: View {
                     state.test(mic)
                 }
                 .buttonStyle(.borderedProminent)
+            } else if state.tab == .practice && mic.needsShortcutAccess {
+                Button(SystemSettingsPane.shortcutAccess.title) { state.openSettings(.shortcutAccess) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel("Open \(ShortcutAccess.paneName) for VibeKey")
             } else if !mic.enabled && mic.ready {
                 Button("Enable Shortcuts") {
                     mic.enable()
                     if mic.enabled { state.tab = .device }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!mic.canEnable || model.recording != nil)
+                .disabled(!mic.canEnable || !mic.shortcutAccess || model.recording != nil)
             }
         }
     }

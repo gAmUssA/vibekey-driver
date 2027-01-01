@@ -9,6 +9,7 @@ enum ActionRunner {
     /// Runs one action; `report` receives a short outcome line for the menu, on the main queue.
     @MainActor
     static func run(_ firing: Firing, held: HeldKeys, rex: RexClient, report: @escaping @Sendable (String) -> Void) {
+        guard ShortcutAccess.allows(firing) else { return report(ShortcutAccess.guidance) }
         switch firing.action {
         case let .shell(command): runShell(command)
         case let .keystroke(keystroke): post(keystroke)
@@ -62,7 +63,7 @@ enum ActionRunner {
         }
     }
 
-    /// Needs Accessibility permission; without it macOS drops the events silently.
+    /// Both callers check event-posting access before dispatch. Core Graphics does not acknowledge delivery.
     @discardableResult
     static func post(_ keystroke: Keystroke) -> Bool {
         guard let events = keyboardEvents(for: keystroke) else { return false }

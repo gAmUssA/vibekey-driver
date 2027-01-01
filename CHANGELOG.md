@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2 (2026-12-31)
+
+- VibeKey checks whether macOS lets it send keyboard events before enabling DJI shortcuts or sending keys. Link button tests still work without this permission.
+- **Open Settings…** and **Shortcut Permissions…** open the same privacy pane. VibeKey shows the pane name for your macOS version and explains how to replace an outdated entry.
+- Launch VibeKey with `--dji-settings` to open the DJI window with shortcut delivery off.
+
 ## 0.10.1 (2026-12-31)
 
 - Customize VibeKey separates Mac actions from the shortcut the pad types. Choose **Set Up Push to Talk…** on Mic or **Hold a Shortcut…** on another button.
