@@ -65,6 +65,25 @@ struct ShortcutAccessTests {
 }
 
 extension DJIMicControllerTests {
+    @Test func practiceOffersSettingsOnlyAfterAVerifiedTestAndOnlyWhileDenied() throws {
+        let rig = try Rig()
+        rig.trusted = false
+        rig.mic.refreshAccess()
+        rig.mic.start(rig.input)
+        rig.input.ready()
+        rig.mic.previewTap()
+        #expect(!rig.mic.needsShortcutAccess)
+        rig.tap(at: 2)
+        #expect(rig.mic.needsShortcutAccess)
+        #expect(!rig.mic.enabled)
+        rig.trusted = true
+        rig.mic.refreshAccess()
+        #expect(!rig.mic.needsShortcutAccess)
+        #expect(rig.mic.canEnable)
+        #expect(!rig.mic.enabled)
+        #expect(rig.posted.isEmpty)
+    }
+
     @Test func refreshingARevokedGrantDisarmsPendingTapsUntilExplicitEnable() throws {
         let rig = try Rig()
         rig.testMultiTapProfile()

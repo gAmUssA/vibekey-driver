@@ -10,12 +10,27 @@ struct DJIDeviceView: View {
     private var bluetooth: Bool { mic.source == .mic2Bluetooth }
 
     var body: some View {
+        GeometryReader { geometry in
+            device(compact: geometry.size.height < 410)
+        }
+        .task(id: state.visible ? mic.source : nil) {
+            guard state.visible else { return }
+            while !Task.isCancelled {
+                let latest = state.readStatus(mic.source)
+                mic.refreshAccess()
+                if snapshot != latest { snapshot = latest }
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+
+    private func device(compact: Bool) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: snapshot?.headset == true ? 12 : 18) {
+            VStack(alignment: .leading, spacing: compact ? 8 : (snapshot?.headset == true ? 12 : 18)) {
                 HStack(spacing: 6) {
                     if let image = mic.source.artwork(pressed: false) {
                         Image(nsImage: image).resizable().scaledToFit()
-                            .frame(width: 124, height: 100)
+                            .frame(width: 124, height: compact ? 76 : 100)
                             .accessibilityHidden(true)
                     }
                     VStack(alignment: .leading, spacing: 7) {
@@ -49,23 +64,14 @@ struct DJIDeviceView: View {
                     Divider()
                     profile
                     Divider()
-                    permissions(snapshot)
+                    permissions(snapshot, compact: compact)
                 }
             }
             .padding(.horizontal, 26)
             .padding(.top, 2)
-            .padding(.bottom, 18)
+            .padding(.bottom, compact ? 8 : 18)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .task(id: state.visible ? mic.source : nil) {
-            guard state.visible else { return }
-            while !Task.isCancelled {
-                let latest = state.readStatus(mic.source)
-                mic.refreshAccess()
-                if snapshot != latest { snapshot = latest }
-                try? await Task.sleep(for: .seconds(3))
-            }
-        }
     }
 
     // Privacy actions already appear in the permissions rows.
@@ -125,7 +131,7 @@ struct DJIDeviceView: View {
 
     private var verifiedHint: String {
         if mic.enabled { return "Switch to your app. Editing or practicing pauses shortcuts." }
-        if mic.canEnable && !mic.shortcutAccess { return "Link works. Check permission to send shortcuts below." }
+        if mic.needsShortcutAccess { return "Link works. Check permission to send shortcuts below." }
         if mic.canEnable { return "You can now enable shortcuts for this mic." }
         return "Complete a gesture with an assigned shortcut."
     }
@@ -166,8 +172,8 @@ struct DJIDeviceView: View {
         }
     }
 
-    private func permissions(_ status: DJIMicStatus) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func permissions(_ status: DJIMicStatus, compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
             Text("Permissions").font(.headline)
             HStack {
                 Text(bluetooth ? "Bluetooth" : "Input Monitoring")

@@ -59,6 +59,7 @@ final class DJIMicController {
     var canEnable: Bool {
         ready && !enabled && !hardware.pending && !preview.pending && (hasTestedShortcut || reusingTest)
     }
+    var needsShortcutAccess: Bool { canEnable && !shortcutAccess }
     private(set) var reusingTest = false
 
     init(defaults: UserDefaults = .standard,

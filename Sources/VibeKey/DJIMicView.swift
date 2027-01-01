@@ -143,13 +143,17 @@ struct DJIMicView: View {
                     state.test(mic)
                 }
                 .buttonStyle(.borderedProminent)
+            } else if state.tab == .practice && mic.needsShortcutAccess {
+                Button(SystemSettingsPane.shortcutAccess.title) { state.openSettings(.shortcutAccess) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel("Open \(ShortcutAccess.paneName) for VibeKey")
             } else if !mic.enabled && mic.ready {
                 Button("Enable Shortcuts") {
                     mic.enable()
                     if mic.enabled { state.tab = .device }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!mic.canEnable || model.recording != nil)
+                .disabled(!mic.canEnable || !mic.shortcutAccess || model.recording != nil)
             }
         }
     }
