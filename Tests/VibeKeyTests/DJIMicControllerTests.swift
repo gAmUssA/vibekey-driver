@@ -17,7 +17,7 @@ struct DJIMicControllerTests {
         func ready() { callback?(.ready) }
         func pause() { callback?(.paused("Waiting for audio", settings: .sound)) }
         func disconnect() { callback?(.failed("Disconnected")) }
-        func fail(_ pane: DJISystemPane?) { callback?(.failed("No button reports", settings: pane)) }
+        func fail(_ pane: SystemSettingsPane?) { callback?(.failed("No button reports", settings: pane)) }
         func tap(_ time: TimeInterval, began: TimeInterval? = nil) {
             callback?(.tap(DJITap(began: began ?? time, ended: time)))
         }
@@ -37,7 +37,7 @@ struct DJIMicControllerTests {
         lazy var mic = DJIMicController(
             defaults: defaults,
             clock: { [unowned self] in now },
-            trusted: { [unowned self] in trusted },
+            canPost: { [unowned self] in trusted },
             foreground: { [unowned self] in foreground },
             selectorVisible: { [unowned self] in visible },
             post: { [unowned self] key in
@@ -163,14 +163,14 @@ struct DJIMicControllerTests {
         #expect(rig.posted.isEmpty)
     }
 
-    @Test func losingAccessibilityOrFailingToPostStopsListening() throws {
+    @Test func losingPostAccessOrFailingToPostStopsListening() throws {
         for trusted in [true, false] {
             let rig = try Rig()
             rig.trusted = false
             rig.practice()
             rig.mic.enable()
             #expect(!rig.mic.enabled)
-            #expect(rig.mic.message?.contains("Accessibility") == true)
+            #expect(rig.mic.message?.contains(ShortcutAccess.paneName) == true)
             rig.trusted = true
             rig.mic.enable()
             #expect(rig.mic.enabled)

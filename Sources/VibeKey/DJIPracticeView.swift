@@ -43,6 +43,10 @@ struct DJIPracticeView: View {
                     ProgressView().controlSize(.small)
                 }
                 Text(message).fixedSize(horizontal: false, vertical: true)
+                if mic.recoveryPane == .shortcutAccess {
+                    Text(ShortcutAccess.staleEntryHelp).font(.callout).foregroundStyle(Color.djiDetail)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let pane = mic.recoveryPane {
                     Button(pane.title) { state.openSettings(pane) }
                 }

@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 import CoreAudio
 import os
 import VibeKeyCore
@@ -46,8 +45,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let lastLine = NSMenuItem()
     private let waitingHeader = NSMenuItem(title: "Waiting agents · Oldest first", action: nil, keyEquivalent: "")
     private let waitingDivider = NSMenuItem.separator()
-    private let accessibilityItem = NSMenuItem(
-        title: "Grant Accessibility…", action: #selector(requestAccessibility), keyEquivalent: "")
+    private let shortcutAccessItem = NSMenuItem(
+        title: "Shortcut Permissions…", action: #selector(openShortcutSettings), keyEquivalent: "")
     private let djiItem = NSMenuItem(title: "DJI Mic…", action: #selector(showDJIMic), keyEquivalent: "")
     private let stopDJIItem = NSMenuItem(title: "Stop DJI Mic", action: #selector(stopDJIMic), keyEquivalent: "")
     private let pauseItem = NSMenuItem(title: "Pause Key Actions", action: #selector(togglePause), keyEquivalent: "")
@@ -94,9 +93,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         battery.start()
         controlCenter.model.inputAvailable = listener.start()
         showStatus()
-        if !AXIsProcessTrusted() {
-            log.notice("Accessibility not granted; keystroke actions will be dropped")
+        if !ShortcutAccess.canPost() {
+            log.notice("Shortcut posting unavailable. Check VibeKey in Privacy & Security.")
         }
+        if CommandLine.arguments.contains("--dji-settings") { showDJIMic() }
         pollTimer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pollAgents() }
         }
@@ -125,7 +125,7 @@ extension AppController {
             statusLine, lastLine, .separator(), waitingHeader, waitingDivider,
             NSMenuItem(title: "Customize VibeKey…", action: #selector(showControlCenter), keyEquivalent: ","),
             pauseItem, .separator(), djiItem, stopDJIItem, microphoneItem, .separator(),
-            loginItem, accessibilityItem,
+            loginItem, shortcutAccessItem,
             NSMenuItem(title: "Open Config", action: #selector(openConfig), keyEquivalent: "o"),
             NSMenuItem(title: "Reload Config", action: #selector(reloadConfig(_:)), keyEquivalent: "r")
         ]
@@ -228,7 +228,7 @@ extension AppController {
     func menuNeedsUpdate(_ menu: NSMenu) {
         let dji = controlCenter.model.dji
         lastLine.isHidden = lastLine.title.isEmpty
-        accessibilityItem.isHidden = AXIsProcessTrusted()
+        shortcutAccessItem.isHidden = ShortcutAccess.canPost()
         djiItem.state = dji.enabled ? .on : .off
         stopDJIItem.isHidden = !dji.listening
         loginItem.state = LoginItem.menuState
@@ -236,10 +236,7 @@ extension AppController {
         updateMicrophones()
     }
 
-    @objc private func requestAccessibility() {
-        // Literal value of kAXTrustedCheckOptionPrompt; the imported global is not concurrency-safe in Swift 6.
-        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-    }
+    @objc private func openShortcutSettings() { SystemSettingsPane.shortcutAccess.open() }
 
     @objc private func focusWaiting(_ sender: NSMenuItem) {
         guard let block = sender.representedObject as? String else { return }

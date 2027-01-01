@@ -1,14 +1,13 @@
 import AppKit
-import ApplicationServices
 import Observation
 import VibeKeyCore
 
 enum DJIMicEvent {
     case progress(String)
-    case paused(String, settings: DJISystemPane?)
+    case paused(String, settings: SystemSettingsPane?)
     case ready
     case tap(DJITap)
-    case failed(String, settings: DJISystemPane? = nil)
+    case failed(String, settings: SystemSettingsPane? = nil)
 }
 
 @MainActor
@@ -24,7 +23,7 @@ final class DJIMicController {
     static let defaultShortcut = DJIMicProfile.defaultShortcut
     private let preferences: DJIMicPreferences
     private let clock: () -> TimeInterval
-    private let trusted: () -> Bool
+    private let canPost: () -> Bool
     private let foreground: () -> Int32?
     private let post: (Keystroke) -> Bool
     private var input: (any DJIMicInput)?
@@ -38,7 +37,8 @@ final class DJIMicController {
     private(set) var source: DJIMicSource
     private(set) var profiles: DJIMicProfiles
     private(set) var message: String?
-    private(set) var recoveryPane: DJISystemPane?
+    private(set) var recoveryPane: SystemSettingsPane?
+    private(set) var shortcutAccess = false
     private(set) var linkFailed = false
     private(set) var paused = false
     private(set) var sentCount = 0
@@ -63,7 +63,7 @@ final class DJIMicController {
 
     init(defaults: UserDefaults = .standard,
          clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         trusted: @escaping () -> Bool = AXIsProcessTrusted,
+         canPost: @escaping () -> Bool = ShortcutAccess.canPost,
          foreground: @escaping () -> Int32? = {
              guard let id = NSWorkspace.shared.frontmostApplication?.processIdentifier, id != getpid() else {
                  return nil
@@ -75,7 +75,7 @@ final class DJIMicController {
         let preferences = DJIMicPreferences(defaults: defaults)
         self.preferences = preferences
         self.clock = clock
-        self.trusted = trusted
+        self.canPost = canPost
         self.foreground = foreground
         self.selectorVisible = selectorVisible
         self.post = post
@@ -206,15 +206,23 @@ final class DJIMicController {
         session?.pause(at: clock())
     }
 
-    func refreshAccess() {
-        if recoveryPane == .accessibility && trusted() { clearNotice() }
+    /// Display the last check, but ask macOS again at enable time and on every live gesture.
+    @discardableResult
+    func refreshAccess() -> Bool {
+        let allowed = canPost()
+        if shortcutAccess != allowed { shortcutAccess = allowed }
+        if recoveryPane == .shortcutAccess && allowed { clearNotice() }
+        if !allowed && enabled {
+            pauseForPractice()
+            showShortcutPermission()
+        }
+        return allowed
     }
 
     func enable() {
         guard canEnable else { return }
-        guard trusted() else {
-            message = Self.accessMessage
-            recoveryPane = .accessibility
+        guard refreshAccess() else {
+            showShortcutPermission()
             return
         }
         cancelGestures()
@@ -223,7 +231,10 @@ final class DJIMicController {
         clearNotice()
     }
 
-    private static let accessMessage = "Allow VibeKey in Accessibility to send shortcuts."
+    private func showShortcutPermission() {
+        message = ShortcutAccess.guidance
+        recoveryPane = .shortcutAccess
+    }
 
 }
 
@@ -287,10 +298,10 @@ extension DJIMicController {
             }
             self.target = nil
         }
-        guard trusted() else {
+        guard canPost() else {
+            shortcutAccess = false
             stop()
-            message = Self.accessMessage
-            recoveryPane = .accessibility
+            showShortcutPermission()
             return
         }
         guard let key = try? Keystroke(parse: text), post(key) else {

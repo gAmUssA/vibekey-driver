@@ -61,7 +61,7 @@ struct DJIDeviceView: View {
             guard state.visible else { return }
             while !Task.isCancelled {
                 let latest = state.readStatus(mic.source)
-                if latest.accessibility { mic.refreshAccess() }
+                mic.refreshAccess()
                 if snapshot != latest { snapshot = latest }
                 try? await Task.sleep(for: .seconds(3))
             }
@@ -69,9 +69,9 @@ struct DJIDeviceView: View {
     }
 
     // Privacy actions already appear in the permissions rows.
-    private var recoveryPane: DJISystemPane? {
+    private var recoveryPane: SystemSettingsPane? {
         switch mic.recoveryPane {
-        case .monitoring, .bluetoothPrivacy, .accessibility: nil
+        case .monitoring, .bluetoothPrivacy, .shortcutAccess: nil
         default: mic.recoveryPane
         }
     }
@@ -125,6 +125,7 @@ struct DJIDeviceView: View {
 
     private var verifiedHint: String {
         if mic.enabled { return "Switch to your app. Editing or practicing pauses shortcuts." }
+        if mic.canEnable && !mic.shortcutAccess { return "Link works. Check permission to send shortcuts below." }
         if mic.canEnable { return "You can now enable shortcuts for this mic." }
         return "Complete a gesture with an assigned shortcut."
     }
@@ -176,23 +177,27 @@ struct DJIDeviceView: View {
                 } else if status.access == .unknown && bluetooth {
                     Text("Ask on first test").foregroundStyle(Color.djiDetail)
                 } else {
-                    let pane: DJISystemPane = bluetooth ? .bluetoothPrivacy : .monitoring
+                    let pane: SystemSettingsPane = bluetooth ? .bluetoothPrivacy : .monitoring
                     Button(pane.title) { state.openSettings(pane) }
                 }
             }
             HStack {
-                Text("Accessibility")
+                Text("Send shortcuts")
                 Spacer()
-                if status.accessibility {
+                if mic.shortcutAccess {
                     granted
                 } else {
-                    Button("Allow…") { state.openSettings(.accessibility) }
-                        .accessibilityLabel("Allow Accessibility for VibeKey")
+                    Button(SystemSettingsPane.shortcutAccess.title) { state.openSettings(.shortcutAccess) }
+                        .accessibilityLabel("Open \(ShortcutAccess.paneName) for VibeKey")
                 }
             }
-            if !status.accessibility {
-                Text("VibeKey needs Accessibility only when sending shortcuts.")
-                    .font(.callout).foregroundStyle(Color.djiDetail)
+            if !mic.shortcutAccess {
+                VStack(alignment: .leading, spacing: 4) {
+                    if mic.recoveryPane != .shortcutAccess { Text(ShortcutAccess.guidance) }
+                    Text(ShortcutAccess.staleEntryHelp)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .font(.callout).foregroundStyle(Color.djiDetail)
             }
         }
     }
@@ -221,7 +226,7 @@ extension DJIMicStatus.LinkStatus {
 
 struct DJINotice: View {
     let message: String
-    let pane: DJISystemPane?
+    let pane: SystemSettingsPane?
     let state: DJIMicWindowState
 
     var body: some View {

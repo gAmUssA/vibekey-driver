@@ -13,7 +13,6 @@ struct DJIMicStatus: Equatable {
 
     var access: Access = .unknown
     var devices: Int?
-    var accessibility = false
     var headset = false
     var battery: Int?
 
@@ -35,7 +34,7 @@ struct DJIMicStatus: Equatable {
 
     @MainActor
     static func read(_ source: DJIMicSource) -> Self {
-        var status = Self(accessibility: AXIsProcessTrusted())
+        var status = Self()
         if source == .mic2Bluetooth {
             DJIMicAudio.shared.refresh()
             status.headset = DJIMicAudio.shared.routed
@@ -87,32 +86,4 @@ struct DJIMicStatus: Equatable {
         return nil
     }
 
-}
-
-enum DJISystemPane: String {
-    case sound = "com.apple.Sound-Settings.extension"
-    case bluetooth = "com.apple.BluetoothSettings"
-    case bluetoothPrivacy = "com.apple.preference.security?Privacy_Bluetooth"
-    case monitoring = "com.apple.preference.security?Privacy_ListenEvent"
-    case accessibility = "com.apple.preference.security?Privacy_Accessibility"
-
-    var title: String {
-        switch self {
-        case .sound: "Sound Settings…"
-        case .bluetooth: "Bluetooth Settings…"
-        case .bluetoothPrivacy: "Bluetooth Access…"
-        case .monitoring: "Input Monitoring…"
-        case .accessibility: "Accessibility Settings…"
-        }
-    }
-
-    @MainActor
-    func open() {
-        if self == .accessibility && AXIsProcessTrustedWithOptions(
-            ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        ) { return }
-        if let url = URL(string: "x-apple.systempreferences:" + rawValue) {
-            NSWorkspace.shared.open(url)
-        }
-    }
 }

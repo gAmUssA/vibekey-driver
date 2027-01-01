@@ -85,12 +85,12 @@ extension DJIMicControllerTests {
         #expect(rig.posted.isEmpty)
     }
 
-    @Test func accessibilityFailureKeepsThePhysicalTestValid() throws {
+    @Test func postAccessFailureKeepsThePhysicalTestValid() throws {
         let rig = try Rig()
         rig.trusted = false
         rig.practice()
         rig.mic.enable()
-        #expect(rig.mic.recoveryPane == .accessibility)
+        #expect(rig.mic.recoveryPane == .shortcutAccess)
         #expect(!rig.mic.linkFailed)
         #expect(rig.mic.canEnable)
         rig.mic.refreshAccess()
@@ -104,5 +104,23 @@ extension DJIMicControllerTests {
         rig.mic.enable()
         #expect(rig.mic.enabled)
         #expect(rig.mic.recoveryPane == nil)
+    }
+
+    @Test func deniedShortcutNamesThePaneMacOSOpens() throws {
+        let rig = try Rig()
+        rig.trusted = false
+        rig.practice()
+        rig.mic.enable()
+        let message = try #require(rig.mic.message)
+        if #available(macOS 27.3, *) {
+            #expect(message.contains("System & App Protection Override"))
+        } else if #available(macOS 27, *) {
+            #expect(message.contains("Device Control"))
+        } else {
+            #expect(message.contains("Accessibility"))
+        }
+        #expect(rig.mic.recoveryPane?.title == "Open Settings…")
+        #expect(rig.posted.isEmpty)
+        #expect(rig.mic.sentCount == 0)
     }
 }

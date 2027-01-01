@@ -56,12 +56,12 @@ final class DJIMicWindowState {
     var tab = Tab.device
 
     let readStatus: (DJIMicSource) -> DJIMicStatus
-    let openSettings: (DJISystemPane) -> Void
+    let openSettings: (SystemSettingsPane) -> Void
     let test: (DJIMicController) -> Void
     let audio: DJIMicAudio
 
     init(readStatus: @escaping (DJIMicSource) -> DJIMicStatus = { DJIMicStatus.read($0) },
-         openSettings: @escaping (DJISystemPane) -> Void = { $0.open() },
+         openSettings: @escaping (SystemSettingsPane) -> Void = { $0.open() },
          test: @escaping (DJIMicController) -> Void = { $0.startTesting() },
          audio: DJIMicAudio = .shared) {
         self.readStatus = readStatus
