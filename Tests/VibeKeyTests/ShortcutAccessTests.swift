@@ -54,12 +54,18 @@ struct ShortcutAccessTests {
     }
 
     @Test func receivingLinkAndSendingKeysHaveDistinctSettings() {
-        for (pane, anchor) in [(SystemSettingsPane.bluetoothPrivacy, "Privacy_Bluetooth"),
-                               (.monitoring, "Privacy_ListenEvent")] {
-            var url: URL?
-            let accepted = pane.open { url = $0; return true }
+        let destinations: [(SystemSettingsPane, String)] = [
+            (.bluetoothPrivacy, "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"),
+            (.monitoring, "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+        ]
+        for (pane, expected) in destinations {
+            var opened: [String] = []
+            let accepted = pane.open { url in
+                opened.append(url.absoluteString)
+                return true
+            }
             #expect(accepted)
-            #expect(url?.query == anchor)
+            #expect(opened == [expected])
         }
     }
 }
